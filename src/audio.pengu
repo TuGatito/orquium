@@ -7,6 +7,8 @@
 
 realm orquium
 
+invoke "std/math"
+
 -- Starts a non-spatial sound effect. Bus 0 is the master bus by convention.
 rune SoundPlayCommand
   sound: SoundHandle
@@ -45,6 +47,23 @@ rune SoundStopCommand
   constructor(sound: SoundHandle = SoundHandle(), fade_out_seconds: double = 0.0)
     @sound = sound
     @fade_out_seconds = fade_out_seconds
+
+-- Crossfades from current music streams to a new music stream. Outgoing
+-- streams fade out over outgoing_fade_seconds and the incoming stream fades in
+-- over incoming_fade_seconds.
+rune MusicCrossfadeCommand
+  music: MusicHandle
+  volume: double
+  incoming_fade_seconds: double
+  outgoing_fade_seconds: double
+  loop: bool
+
+  constructor(music: MusicHandle = MusicHandle(), volume: double = 1.0, incoming_fade_seconds: double = 1.0, outgoing_fade_seconds: double = 1.0, loop: bool = true)
+    @music = music
+    @volume = volume
+    @incoming_fade_seconds = incoming_fade_seconds
+    @outgoing_fade_seconds = outgoing_fade_seconds
+    @loop = loop
 
 -- Stops the current music stream with optional fade-out.
 rune MusicStopCommand
@@ -106,6 +125,7 @@ omen AudioPayload
   NoopCommand
   PlaySoundCommand(SoundPlayCommand)
   PlayMusicCommand(MusicPlayCommand)
+  CrossfadeMusicCommand(MusicCrossfadeCommand)
   StopSoundCommand(SoundStopCommand)
   StopMusicCommand(MusicStopCommand)
   PauseCommand(PauseAudioCommand)
@@ -131,6 +151,13 @@ enchanting AudioCommand
   as_play_music = -> MusicPlayCommand?
     match @payload
       when PlayMusicCommand(value)
+        value
+      else
+        none
+
+  as_crossfade_music = -> MusicCrossfadeCommand?
+    match @payload
+      when CrossfadeMusicCommand(value)
         value
       else
         none
@@ -203,6 +230,9 @@ enchanting AudioFrame
   mut play_music = (music: MusicHandle, volume: double = 1.0, fade_in_seconds: double = 0.0, loop: bool = true) -> void
     @commands.push(AudioCommand(AudioPayload::PlayMusicCommand(MusicPlayCommand(music, volume, fade_in_seconds, loop))))
 
+  mut crossfade_music = (music: MusicHandle, volume: double = 1.0, incoming_fade_seconds: double = 1.0, outgoing_fade_seconds: double = 1.0, loop: bool = true) -> void
+    @commands.push(AudioCommand(AudioPayload::CrossfadeMusicCommand(MusicCrossfadeCommand(music, volume, incoming_fade_seconds, outgoing_fade_seconds, loop))))
+
   mut stop_sound = (sound: SoundHandle, fade_out_seconds: double = 0.0) -> void
     @commands.push(AudioCommand(AudioPayload::StopSoundCommand(SoundStopCommand(sound, fade_out_seconds))))
 
@@ -220,3 +250,33 @@ enchanting AudioFrame
 
   mut play_spatial_sound = (sound: SoundHandle, position: Vector3, volume: double = 1.0, pitch: double = 1.0, minimum_distance: double = 1.0, maximum_distance: double = 30.0, bus: int = 0) -> void
     @commands.push(AudioCommand(AudioPayload::PlaySpatialSoundCommand(SpatialSoundPlayCommand(sound, position, volume, pitch, minimum_distance, maximum_distance, bus))))
+
+-- Neutral spatial audio contract.
+--
+-- Distance attenuation is linear between minimum_distance and maximum_distance:
+-- full volume up to the minimum distance, silent at or beyond the maximum, and
+-- linearly interpolated in between. Panning is the normalized projection of
+-- the source direction onto the listener's right vector (forward cross up),
+-- clamped to -1..1. Hosts may approximate but must preserve these endpoints.
+spatial_attenuation = (distance: double, minimum_distance: double, maximum_distance: double) -> double
+  if distance <= minimum_distance
+    return 1.0
+  if maximum_distance <= minimum_distance
+    return 0.0
+  if distance >= maximum_distance
+    return 0.0
+  remaining = (maximum_distance - distance) / (maximum_distance - minimum_distance)
+  math::clamp(remaining, 0.0, 1.0)
+
+spatial_pan = (source_position: Vector3, listener_position: Vector3, listener_forward: Vector3, listener_up: Vector3) -> double
+  right = listener_forward.cross(listener_up)
+  right_length = right.length()
+  if right_length <= 0.000001
+    return 0.0
+  offset = source_position.subtracted(listener_position)
+  offset_length = offset.length()
+  if offset_length <= 0.000001
+    return 0.0
+  normalized_right = right.scaled(1.0 / right_length)
+  normalized_offset = offset.scaled(1.0 / offset_length)
+  math::clamp(normalized_offset.dot(normalized_right), -1.0, 1.0)

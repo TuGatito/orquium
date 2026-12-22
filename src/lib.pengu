@@ -22,6 +22,7 @@ invoke "./ui" as ui
 invoke "./input" as input
 invoke "./assets" as assets
 invoke "./draw" as draw
+invoke "./render3d" as render3d
 invoke "./audio" as audio
 invoke "./frame" as frame
 invoke "./rng" as rng

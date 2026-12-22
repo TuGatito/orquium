@@ -1,0 +1,68 @@
+-- 3D math contract tests: vectors, matrices, quaternions, transforms, cameras
+-- and projections with known reference values.
+
+invoke "std/test"
+invoke "std/math"
+invoke "../src/lib" as orquium
+
+approximately_equal = (first: double, second: double, tolerance: double) -> bool
+  math::abs(first - second) <= tolerance
+
+vector_approximately_equal = (first: orquium::Vector3, second: orquium::Vector3, tolerance: double) -> bool
+  approximately_equal(first.x, second.x, tolerance) and approximately_equal(first.y, second.y, tolerance) and approximately_equal(first.z, second.z, tolerance)
+
+test_vector3_operations = -> void
+  forward = orquium::Vector3(0.0, 0.0, -1.0)
+  right = orquium::Vector3(1.0, 0.0, 0.0)
+  up = orquium::Vector3(0.0, 1.0, 0.0)
+  cross_result = forward.cross(up)
+  test::is_true(vector_approximately_equal(cross_result, orquium::Vector3(1.0, 0.0, 0.0), 0.0001), "right-handed cross product")
+  test::is_true(approximately_equal(right.dot(up), 0.0, 0.0001), "orthogonal axes dot to zero")
+  test::is_true(approximately_equal(orquium::Vector3(3.0, 4.0, 12.0).length(), 13.0, 0.0001), "3-4-12 Pythagorean length")
+  normalized = orquium::Vector3(0.0, 0.0, 5.0).normalized()
+  test::is_true(vector_approximately_equal(normalized, orquium::Vector3(0.0, 0.0, 1.0), 0.0001), "normalized preserves direction")
+
+test_matrix_multiplication_and_transforms = -> void
+  translation = orquium::matrix4_translation(2.0, 3.0, 4.0)
+  scale_matrix = orquium::matrix4_scale(2.0, 3.0, 4.0)
+  point = orquium::Vector3(1.0, 1.0, 1.0)
+  translated = translation.transformed_point(point)
+  test::is_true(vector_approximately_equal(translated, orquium::Vector3(3.0, 4.0, 5.0), 0.0001), "translation moves point")
+  scaled = scale_matrix.transformed_point(point)
+  test::is_true(vector_approximately_equal(scaled, orquium::Vector3(2.0, 3.0, 4.0), 0.0001), "scale matrix scales point")
+  combined = translation.multiplied(scale_matrix)
+  combined_point = combined.transformed_point(point)
+  test::is_true(vector_approximately_equal(combined_point, orquium::Vector3(4.0, 6.0, 8.0), 0.0001), "translation after scale")
+  rotation_x = orquium::matrix4_rotation_x(3.141592653589793 / 2.0)
+  rotated_y = rotation_x.transformed_point(orquium::Vector3(0.0, 1.0, 0.0))
+  test::is_true(vector_approximately_equal(rotated_y, orquium::Vector3(0.0, 0.0, 1.0), 0.0001), "positive X rotation turns +Y toward +Z")
+
+test_quaternion_and_transform = -> void
+  rotation = orquium::quaternion_from_axis_angle(orquium::Vector3(0.0, 0.0, 1.0), 3.141592653589793 / 2.0)
+  rotated = rotation.rotated_vector(orquium::Vector3(1.0, 0.0, 0.0))
+  test::is_true(vector_approximately_equal(rotated, orquium::Vector3(0.0, 1.0, 0.0), 0.0001), "90 degree Z quaternion rotates +X to +Y")
+  transform = orquium::Transform3D(orquium::Vector3(5.0, 0.0, 0.0), rotation, orquium::Vector3(2.0, 2.0, 2.0))
+  transformed = transform.transformed_point(orquium::Vector3(1.0, 0.0, 0.0))
+  test::is_true(vector_approximately_equal(transformed, orquium::Vector3(5.0, 2.0, 0.0), 0.0001), "transform applies scale, rotation then translation")
+  transformed_direction = transform.transformed_direction(orquium::Vector3(1.0, 0.0, 0.0))
+  test::is_true(vector_approximately_equal(transformed_direction, orquium::Vector3(0.0, 2.0, 0.0), 0.0001), "direction ignores translation")
+
+test_camera_matrices = -> void
+  camera = orquium::Camera3D(orquium::Vector3(0.0, 0.0, 5.0), orquium::Vector3(0.0, 0.0, 0.0), orquium::Vector3(0.0, 1.0, 0.0), 1.0471975511965976, 0.1, 100.0)
+  view = camera.view_matrix()
+  origin_in_view = view.transformed_point(orquium::Vector3(0.0, 0.0, 0.0))
+  test::is_true(vector_approximately_equal(origin_in_view, orquium::Vector3(0.0, 0.0, -5.0), 0.0001), "camera looks down -Z with right-handed view")
+  projection = camera.projection_matrix(1.0)
+  clipped = projection.transformed_point(orquium::Vector3(0.0, 0.0, -0.1))
+  test::is_true(approximately_equal(clipped.z, -1.0, 0.0001), "near plane maps to NDC z -1")
+  far_clipped = projection.transformed_point(orquium::Vector3(0.0, 0.0, -100.0))
+  test::is_true(approximately_equal(far_clipped.z, 1.0, 0.0001), "far plane maps to NDC z +1")
+  orthographic = orquium::matrix4_orthographic(-2.0, 2.0, -2.0, 2.0, 0.1, 50.0)
+  ortho_center = orthographic.transformed_point(orquium::Vector3(2.0, 2.0, -0.1))
+  test::is_true(vector_approximately_equal(ortho_center, orquium::Vector3(1.0, 1.0, -1.0), 0.0001), "orthographic maps corner to clip space")
+
+main = -> void
+  test_vector3_operations()
+  test_matrix_multiplication_and_transforms()
+  test_quaternion_and_transform()
+  test_camera_matrices()

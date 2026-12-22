@@ -152,9 +152,11 @@ rune BlendModeDrawCommand
 -- Begins a 3D view.
 rune View3DDrawCommand
   camera: Camera3D
+  viewport: Rectangle?
 
-  constructor(camera: Camera3D = Camera3D())
+  constructor(camera: Camera3D = Camera3D(), viewport: Rectangle? = none)
     @camera = camera
+    @viewport = viewport
 
 -- Draws one mesh with a material and world transform.
 rune MeshDrawCommand
@@ -481,6 +483,34 @@ enchanting DrawList
     entry: DrawEntry = entry_option.value()
     entry.sequence
 
+  has_sort_entity_at = (index: size_t) -> bool?
+    entry_option = @entries.get(index)
+    if entry_option.is_none()
+      return none
+    entry: DrawEntry = entry_option.value()
+    entry.has_sort_entity
+
+  sort_entity_world_at = (index: size_t) -> int?
+    entry_option = @entries.get(index)
+    if entry_option.is_none()
+      return none
+    entry: DrawEntry = entry_option.value()
+    entry.entity_world
+
+  sort_entity_slot_at = (index: size_t) -> size_t?
+    entry_option = @entries.get(index)
+    if entry_option.is_none()
+      return none
+    entry: DrawEntry = entry_option.value()
+    entry.entity_slot
+
+  sort_entity_generation_at = (index: size_t) -> size_t?
+    entry_option = @entries.get(index)
+    if entry_option.is_none()
+      return none
+    entry: DrawEntry = entry_option.value()
+    entry.entity_generation
+
   mut clear = -> void
     @entries.clear()
     @next_sequence = int64_t::from(0)
@@ -562,6 +592,9 @@ enchanting DrawList
 
   mut push_view_3d = (camera: Camera3D, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
     @push_command(DrawCommand(DrawPayload::View3DCommand(View3DDrawCommand(camera))), layer, depth, sort_entity)
+
+  mut push_view_3d_with_viewport = (camera: Camera3D, viewport: Rectangle, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::View3DCommand(View3DDrawCommand(camera, viewport))), layer, depth, sort_entity)
 
   mut push_mesh = (mesh: MeshHandle, material: MaterialHandle, transform: Transform3D, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
     @push_command(DrawCommand(DrawPayload::MeshCommand(MeshDrawCommand(mesh, material, transform))), layer, depth, sort_entity)

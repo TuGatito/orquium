@@ -1,0 +1,293 @@
+-- Portable 3D material, capability and ordering contracts.
+--
+-- This module defines data that stays independent from any graphics backend:
+-- portable material tiers and parameters, explicit capability declarations,
+-- and deterministic opaque/transparent ordering helpers. Host adapters read
+-- MaterialLibrary values and execute supported commands; unsupported material
+-- tiers or limits are reported through diagnostics instead of silently
+-- pretending full portability.
+
+realm orquium
+
+-- Portable material tier descriptor. Code 0 is invalid, 1 unlit, 2 basic lit.
+rune MaterialTier
+  private tier_code: int
+
+  constructor(tier_code: int = 0)
+    @tier_code = tier_code
+
+enchanting MaterialTier
+  code = -> int
+    @tier_code
+
+  is_valid = -> bool
+    @tier_code >= 1 and @tier_code <= 2
+
+  is_unlit = -> bool
+    @tier_code == 1
+
+  is_lit_basic = -> bool
+    @tier_code == 2
+
+material_tier_unlit: MaterialTier = MaterialTier(1)
+material_tier_lit_basic: MaterialTier = MaterialTier(2)
+
+-- Portable material parameters stored by the application as data.
+--
+-- Unlit materials use albedo and opacity directly. Basic lit materials add
+-- ambient lighting from the scene lights and the emitted color. Metallic and
+-- roughness are optional hints for adapters that declare richer materials;
+-- adapters must not require them for the basic tier. Texture and shader are
+-- optional asset handles; shader profiles are limited to adapter-declared
+-- capability and are never promised portable.
+rune MaterialProperties
+  tier: MaterialTier
+  albedo: Color
+  emissive_color: Color
+  metallic: double
+  roughness: double
+  opacity: double
+  double_sided: bool
+  depth_write: bool
+  texture: TextureHandle
+  shader: ShaderHandle
+
+  constructor(tier: MaterialTier = MaterialTier(2), albedo: Color = Color(), emissive_color: Color = Color(0.0, 0.0, 0.0, 1.0), metallic: double = 0.0, roughness: double = 0.5, opacity: double = 1.0, double_sided: bool = false, depth_write: bool = true, texture: TextureHandle = TextureHandle(), shader: ShaderHandle = ShaderHandle())
+    @tier = tier
+    @albedo = albedo
+    @emissive_color = emissive_color
+    @metallic = metallic
+    @roughness = roughness
+    @opacity = opacity
+    @double_sided = double_sided
+    @depth_write = depth_write
+    @texture = texture
+    @shader = shader
+
+enchanting MaterialProperties
+  is_transparent = -> bool
+    @opacity < 1.0
+
+  has_texture = -> bool
+    @texture.is_valid()
+
+  has_custom_shader = -> bool
+    @shader.is_valid()
+
+-- Application-owned mapping from material handles to portable parameters.
+-- Material parameters are data, not backend resources; hosts receive this
+-- library alongside the DrawList and validate each command.
+rune MaterialLibrary
+  private entries: map<int64_t, MaterialProperties>
+
+  constructor()
+    @entries = map<int64_t, MaterialProperties>{}
+
+enchanting MaterialLibrary
+  mut set = (handle: MaterialHandle, properties: MaterialProperties) -> void
+    code = handle.code()
+    @entries.remove(code)
+    @entries.insert(code, properties)
+
+  get = (handle: MaterialHandle) -> MaterialProperties?
+    @properties_for_code(handle.code())
+
+  properties_for_code = (handle_code: int64_t) -> MaterialProperties?
+    existing = @entries.get(handle_code)
+    if existing.is_none()
+      return none
+    properties: MaterialProperties = existing.value()
+    properties
+
+  contains = (handle: MaterialHandle) -> bool
+    @entries.get(handle.code()).is_some()
+
+  count = -> size_t
+    #@entries
+
+  mut remove = (handle: MaterialHandle) -> bool
+    removed = @entries.remove(handle.code())
+    removed.is_some()
+
+  mut clear = -> void
+    @entries = map<int64_t, MaterialProperties>{}
+
+-- Capabilities and limits declared by a 3D-capable host adapter.
+--
+-- supported_tier_mask bit 1 (value 1) is unlit, bit 2 (value 2) is basic lit.
+-- Instancing, custom shaders and shadows are advertised only when the adapter
+-- implements and tests them. Viewport and render-target flags describe whether
+-- the executor honors those contract commands.
+rune Render3DCapabilities
+  maximum_lights: int
+  maximum_instances: int
+  supported_tier_mask: int
+  instancing_supported: bool
+  custom_shaders_supported: bool
+  shadow_supported: bool
+  viewport_supported: bool
+  render_targets_supported: bool
+  material_texture_supported: bool
+  material_emissive_supported: bool
+  double_sided_supported: bool
+  depth_clear_supported: bool
+
+  constructor(maximum_lights: int = 0, maximum_instances: int = 0, supported_tier_mask: int = 0, instancing_supported: bool = false, custom_shaders_supported: bool = false, shadow_supported: bool = false, viewport_supported: bool = false, render_targets_supported: bool = false, material_texture_supported: bool = false, material_emissive_supported: bool = false, double_sided_supported: bool = false, depth_clear_supported: bool = false)
+    @maximum_lights = maximum_lights
+    @maximum_instances = maximum_instances
+    @supported_tier_mask = supported_tier_mask
+    @instancing_supported = instancing_supported
+    @custom_shaders_supported = custom_shaders_supported
+    @shadow_supported = shadow_supported
+    @viewport_supported = viewport_supported
+    @render_targets_supported = render_targets_supported
+    @material_texture_supported = material_texture_supported
+    @material_emissive_supported = material_emissive_supported
+    @double_sided_supported = double_sided_supported
+    @depth_clear_supported = depth_clear_supported
+
+enchanting Render3DCapabilities
+  supports_material_tier = (tier: MaterialTier) -> bool
+    tier_code = tier.code()
+    if tier_code < 1 or tier_code > 2
+      return false
+    if tier_code == 1
+      return @supported_tier_mask % 2 == 1
+    if tier_code == 2
+      return(@supported_tier_mask % 4) / 2 == 1
+    false
+
+  light_count_supported = (light_count: int) -> bool
+    light_count >= 0 and light_count <= @maximum_lights
+
+  instance_count_supported = (instance_count: int) -> bool
+    if not @instancing_supported
+      return false
+    instance_count >= 0 and instance_count <= @maximum_instances
+
+-- Portable render pass descriptor. Code 0 is opaque, 1 transparent.
+rune Render3DPass
+  private pass_code: int
+
+  constructor(pass_code: int = 0)
+    @pass_code = pass_code
+
+enchanting Render3DPass
+  code = -> int
+    @pass_code
+
+  is_opaque = -> bool
+    @pass_code == 0
+
+  is_transparent = -> bool
+    @pass_code == 1
+
+render_3d_pass_opaque: Render3DPass = Render3DPass(0)
+render_3d_pass_transparent: Render3DPass = Render3DPass(1)
+
+-- Pass classification for a material. Materials with opacity below one are
+-- transparent; all other materials are opaque.
+render_3d_pass_for = (properties: MaterialProperties) -> Render3DPass
+  if properties.is_transparent()
+    return Render3DPass(1)
+  Render3DPass(0)
+
+-- Pure 3D submission record used by headless ordering tests and adapters that
+-- build an explicit render plan. Sequence is the original submission order.
+rune Render3DSubmission
+  mesh: MeshHandle
+  material: MaterialHandle
+  transform: Transform3D
+  layer: int
+  depth: double
+  has_sort_entity: bool
+  entity_world: int
+  entity_slot: size_t
+  entity_generation: size_t
+  sequence: int64_t
+
+  constructor(mesh: MeshHandle = MeshHandle(), material: MaterialHandle = MaterialHandle(), transform: Transform3D = Transform3D(), layer: int = 0, depth: double = 0.0, has_sort_entity: bool = false, entity_world: int = 0, entity_slot: size_t = size_t::from(0), entity_generation: size_t = size_t::from(0), sequence: int64_t = int64_t::from(0))
+    @mesh = mesh
+    @material = material
+    @transform = transform
+    @layer = layer
+    @depth = depth
+    @has_sort_entity = has_sort_entity
+    @entity_world = entity_world
+    @entity_slot = entity_slot
+    @entity_generation = entity_generation
+    @sequence = sequence
+
+-- Resolves ordering properties with an explicit fallback for missing handles.
+submission_properties = (submission: Render3DSubmission, materials: MaterialLibrary) -> MaterialProperties
+  found = materials.get(submission.material)
+  if found.is_none()
+    return MaterialProperties()
+  properties: MaterialProperties = found.value()
+  properties
+
+-- Deterministic cross-backend ordering rule:
+-- 1. opaque pass before transparent pass;
+-- 2. layer ascending;
+-- 3. opaque depth ascending (front-to-back hint), transparent depth descending
+--    (back-to-front blending);
+-- 4. when both submissions carry an entity tie-break, compare world, slot and
+--    generation ascending;
+-- 5. original sequence ascending.
+render_3d_submission_comes_before = (first: Render3DSubmission, second: Render3DSubmission, materials: MaterialLibrary) -> bool
+  first_properties = submission_properties(first, materials)
+  second_properties = submission_properties(second, materials)
+  first_pass = render_3d_pass_for(first_properties)
+  second_pass = render_3d_pass_for(second_properties)
+  if first_pass.code() != second_pass.code()
+    return first_pass.is_opaque()
+  if first.layer != second.layer
+    return first.layer < second.layer
+  if first.depth != second.depth
+    if first_pass.is_transparent()
+      return first.depth > second.depth
+    return first.depth < second.depth
+  if first.has_sort_entity and second.has_sort_entity
+    if first.entity_world != second.entity_world
+      return first.entity_world < second.entity_world
+    if first.entity_slot != second.entity_slot
+      return first.entity_slot < second.entity_slot
+    if first.entity_generation != second.entity_generation
+      return first.entity_generation < second.entity_generation
+  first.sequence < second.sequence
+
+-- Stable bottom-up merge sort applying the portable 3D ordering rule.
+sort_render_3d_submissions = ( mut submissions: vector<Render3DSubmission>, materials: MaterialLibrary) -> void
+  if #submissions < size_t::from(2)
+    return
+  mut width: size_t = size_t::from(1)
+  while width < #submissions
+    mut merged: vector<Render3DSubmission> = []
+    mut left_start: size_t = size_t::from(0)
+    while left_start < #submissions
+      mut middle = left_start + width
+      if middle > #submissions
+        middle = #submissions
+      mut right_end = left_start + width + width
+      if right_end > #submissions
+        right_end = #submissions
+      mut left_index = left_start
+      mut right_index = middle
+      while left_index < middle and right_index < right_end
+        left_submission = submissions[left_index]
+        right_submission = submissions[right_index]
+        if render_3d_submission_comes_before(right_submission, left_submission, materials)
+          merged.push(right_submission)
+          right_index = right_index + size_t::from(1)
+        else
+          merged.push(left_submission)
+          left_index = left_index + size_t::from(1)
+      while left_index < middle
+        merged.push(submissions[left_index])
+        left_index = left_index + size_t::from(1)
+      while right_index < right_end
+        merged.push(submissions[right_index])
+        right_index = right_index + size_t::from(1)
+      left_start = right_end
+    submissions = merged
+    width = width + width

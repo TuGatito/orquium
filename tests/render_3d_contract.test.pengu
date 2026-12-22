@@ -1,0 +1,102 @@
+-- Portable 3D contract tests: material tiers, capability masks, pass
+-- classification and deterministic ordering helpers.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+
+test_material_library_and_tiers = -> void
+  mut assets = orquium::AssetTable()
+  material_handle = assets.request_material("material:standard").value()
+  shader_handle = assets.request_shader("profile:basic_lit").value()
+  mut library = orquium::MaterialLibrary()
+  test::is_true(library.get(material_handle).is_none(), "empty library has no material")
+  test::is_true(orquium::material_tier_unlit.is_unlit(), "unlit tier descriptor")
+  test::is_true(orquium::material_tier_lit_basic.is_lit_basic(), "basic lit tier descriptor")
+  unlit = orquium::MaterialProperties(orquium::material_tier_unlit, orquium::Color(0.8, 0.2, 0.1, 1.0))
+  library.set(material_handle, unlit)
+  test::is_true(library.contains(material_handle), "material stored by handle")
+  test::equal(library.count(), 1, "material library count")
+  found = library.get(material_handle).value()
+  test::is_true(found.tier.is_unlit(), "retrieved tier preserved")
+  test::is_false(found.is_transparent(), "full opacity is opaque")
+  test::is_false(found.has_custom_shader(), "default properties have no shader")
+  transparent = orquium::MaterialProperties(orquium::material_tier_lit_basic, orquium::Color(), orquium::Color(0.0, 0.0, 0.0, 1.0), 0.0, 0.4, 0.35, true, false, orquium::SpriteDrawCommand().texture, shader_handle)
+  test::is_true(transparent.is_transparent(), "opacity below one is transparent")
+  test::is_true(transparent.has_custom_shader(), "shader handle recognized")
+  library.set(material_handle, transparent)
+  updated = library.get(material_handle).value()
+  test::is_true(updated.is_transparent(), "set replaces existing material")
+  test::equal(library.count(), 1, "replacement keeps one material")
+  test::is_true(library.remove(material_handle), "material removal succeeds")
+  test::is_false(library.contains(material_handle), "removed material is absent")
+
+test_capabilities = -> void
+  capabilities = orquium::Render3DCapabilities(4, 64, 3, true, false, false, true, true)
+  test::is_true(capabilities.supports_material_tier(orquium::material_tier_unlit), "unlit tier supported")
+  test::is_true(capabilities.supports_material_tier(orquium::material_tier_lit_basic), "basic lit tier supported")
+  test::is_false(capabilities.supports_material_tier(orquium::MaterialTier(3)), "unknown tier rejected")
+  test::is_true(capabilities.light_count_supported(4), "light limit inclusive")
+  test::is_false(capabilities.light_count_supported(5), "light limit exceeded")
+  test::is_true(capabilities.instance_count_supported(64), "instance limit inclusive")
+  test::is_false(capabilities.instance_count_supported(65), "instance limit exceeded")
+  limited = orquium::Render3DCapabilities(2, 0, 1, false, false, false, false, false)
+  test::is_true(limited.supports_material_tier(orquium::material_tier_unlit), "mask includes unlit")
+  test::is_false(limited.supports_material_tier(orquium::material_tier_lit_basic), "mask excludes basic lit")
+  test::is_false(limited.instance_count_supported(1), "instancing disabled")
+
+test_ordering = -> void
+  mut assets = orquium::AssetTable()
+  opaque_material = assets.request_material("material:opaque").value()
+  clear_material = assets.request_material("material:glass").value()
+  first_mesh = assets.request_mesh("primitive:cube").value()
+  second_mesh = assets.request_mesh("primitive:sphere").value()
+  mut library = orquium::MaterialLibrary()
+  library.set(opaque_material, orquium::MaterialProperties(orquium::material_tier_lit_basic, orquium::Color(), orquium::Color(0.0, 0.0, 0.0, 1.0), 0.0, 0.5, 1.0))
+  library.set(clear_material, orquium::MaterialProperties(orquium::material_tier_unlit, orquium::Color(), orquium::Color(0.0, 0.0, 0.0, 1.0), 0.0, 0.5, 0.4))
+
+  transparent_near = orquium::Render3DSubmission(first_mesh, clear_material, orquium::Transform3D(), 0, 1.0, false, 0, size_t::from(0), size_t::from(0), int64_t::from(0))
+  transparent_far = orquium::Render3DSubmission(second_mesh, clear_material, orquium::Transform3D(), 0, 5.0, false, 0, size_t::from(0), size_t::from(0), int64_t::from(1))
+  opaque_far = orquium::Render3DSubmission(first_mesh, opaque_material, orquium::Transform3D(), 0, 5.0, false, 0, size_t::from(0), size_t::from(0), int64_t::from(2))
+  opaque_near = orquium::Render3DSubmission(second_mesh, opaque_material, orquium::Transform3D(), 0, 1.0, false, 0, size_t::from(0), size_t::from(0), int64_t::from(3))
+  tagged_first = orquium::Render3DSubmission(first_mesh, opaque_material, orquium::Transform3D(), 0, 1.0, true, 0, size_t::from(1), size_t::from(1), int64_t::from(5))
+  tagged_second = orquium::Render3DSubmission(second_mesh, opaque_material, orquium::Transform3D(), 0, 1.0, true, 0, size_t::from(2), size_t::from(1), int64_t::from(4))
+  higher_layer = orquium::Render3DSubmission(first_mesh, opaque_material, orquium::Transform3D(), 1, 0.0, false, 0, size_t::from(0), size_t::from(0), int64_t::from(6))
+
+  mut submissions: vector<orquium::Render3DSubmission> = [transparent_near, higher_layer, transparent_far, tagged_second, opaque_far, opaque_near, tagged_first]
+  orquium::sort_render_3d_submissions( mut submissions, library)
+  test::is_true(orquium::render_3d_pass_for(orquium::MaterialProperties()).is_opaque(), "default material is opaque")
+  test::is_true(submissions[0].sequence == int64_t::from(3), "opaque layer 0 depth ascending first")
+  test::is_true(submissions[1].sequence == int64_t::from(5), "opaque near tagged entity slot one")
+  test::is_true(submissions[2].sequence == int64_t::from(4), "opaque near tagged entity slot two")
+  test::is_true(submissions[3].sequence == int64_t::from(2), "opaque far after near")
+  test::is_true(submissions[4].sequence == int64_t::from(6), "higher layer after layer zero opaque")
+  test::is_true(submissions[5].sequence == int64_t::from(1), "transparent back-to-front starts with far depth")
+  test::is_true(submissions[6].sequence == int64_t::from(0), "transparent near after far")
+
+  mut draw_list = orquium::DrawList()
+  draw_list.push_view_3d_with_viewport(orquium::Camera3D(), orquium::Rectangle(0.0, 0.0, 100.0, 50.0))
+  view_command = draw_list.command_at(size_t::from(0)).value().as_view_3d().value()
+  test::is_true(view_command.viewport.is_some(), "3D viewport command exposed")
+  viewport: orquium::Rectangle = view_command.viewport.value()
+  test::equal(viewport.width, 100.0, "viewport width preserved")
+
+test_3d_asset_lifecycle = -> void
+  mut assets = orquium::AssetTable()
+  mesh = assets.request_mesh("primitive:cube").value()
+  material = assets.request_material("material:standard").value()
+  shader = assets.request_shader("profile:basic_lit").value()
+  test::is_true(assets.is_loading(mesh.code()), "mesh starts loading")
+  test::is_true(assets.complete_load(orquium::asset_kind_mesh, mesh.code(), true, ""), "mesh completion accepted")
+  test::is_true(assets.is_ready(material.code()) == false, "material not complete yet")
+  test::is_true(assets.complete_load(orquium::asset_kind_material, material.code(), true, ""), "material completion accepted")
+  test::is_true(assets.complete_load(orquium::asset_kind_shader, shader.code(), true, ""), "shader profile completion accepted")
+  test::is_true(assets.release_mesh(mesh), "mesh release queued")
+  test::is_true(assets.release_material(material), "material release queued")
+  test::is_true(assets.release_shader(shader), "shader release queued")
+  test::equal(assets.pending_release_count(), 3, "deferred releases queued")
+
+main = -> void
+  test_material_library_and_tiers()
+  test_capabilities()
+  test_ordering()
+  test_3d_asset_lifecycle()

@@ -313,6 +313,19 @@ enchanting Transform3D
     scaled_direction = direction.multiplied(@scale)
     @rotation.rotated_vector(scaled_direction)
 
+  -- Column-major model matrix applying scale, then rotation, then translation.
+  matrix = -> Matrix4
+    xx = @rotation.x * @rotation.x
+    yy = @rotation.y * @rotation.y
+    zz = @rotation.z * @rotation.z
+    xy = @rotation.x * @rotation.y
+    xz = @rotation.x * @rotation.z
+    yz = @rotation.y * @rotation.z
+    wx = @rotation.w * @rotation.x
+    wy = @rotation.w * @rotation.y
+    wz = @rotation.w * @rotation.z
+    Matrix4([(1.0 - 2.0 * (yy + zz)) * @scale.x, 2.0 * (xy + wz) * @scale.x, 2.0 * (xz - wy) * @scale.x, 0.0, 2.0 * (xy - wz) * @scale.y, (1.0 - 2.0 * (xx + zz)) * @scale.y, 2.0 * (yz + wx) * @scale.y, 0.0, 2.0 * (xz + wy) * @scale.z, 2.0 * (yz - wx) * @scale.z, (1.0 - 2.0 * (xx + yy)) * @scale.z, 0.0, @position.x, @position.y, @position.z, 1.0])
+
 -- 2D camera. The offset is the screen position of the target in pixels.
 rune Camera2D
   target: Vector2

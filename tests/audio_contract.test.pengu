@@ -1,6 +1,7 @@
 -- F2 audio contract: neutral command payloads, accessors and per-frame clear.
 
 invoke "std/test"
+invoke "std/math"
 invoke "../src/lib" as orquium
 
 test_audio_command_payloads = -> void
@@ -20,7 +21,8 @@ test_audio_command_payloads = -> void
   frame.set_bus_volume(1, 0.75, 0.1)
   frame.set_listener(orquium::Vector3(0.0, 1.0, 2.0), orquium::Vector3(0.0, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0))
   frame.play_spatial_sound(sound, orquium::Vector3(4.0, 0.0, 0.0), 0.9, 1.0, 1.5, 25.0, 2)
-  test::equal(frame.length(), size_t::from(8), "eight audio commands")
+  frame.crossfade_music(music, 0.7, 1.2, 0.8, true)
+  test::equal(frame.length(), size_t::from(9), "nine audio commands")
 
   play_sound_command = frame.command_at(size_t::from(0)).value()
   test::is_some(play_sound_command.as_play_sound(), "play sound accessor")
@@ -57,11 +59,28 @@ test_audio_command_payloads = -> void
     test::equal(spatial.position.x, 4.0, "spatial position")
     test::equal(spatial.maximum_distance, 25.0, "spatial maximum distance")
     test::equal(spatial.bus, 2, "spatial bus")
-  test::is_none(frame.command_at(size_t::from(8)), "out of range audio command is none")
+  crossfade_command = frame.command_at(size_t::from(8)).value()
+  test::is_some(crossfade_command.as_crossfade_music(), "crossfade music accessor")
+  if crossfade_command.as_crossfade_music().is_some()
+    crossfade: orquium::MusicCrossfadeCommand = crossfade_command.as_crossfade_music().value()
+    test::equal(crossfade.music.code(), music.code(), "crossfade music handle")
+    test::equal(crossfade.volume, 0.7, "crossfade target volume")
+    test::equal(crossfade.incoming_fade_seconds, 1.2, "crossfade fade in")
+    test::equal(crossfade.outgoing_fade_seconds, 0.8, "crossfade fade out")
+    test::is_true(crossfade.loop, "crossfade keeps loop flag")
+  test::is_none(frame.command_at(size_t::from(9)), "out of range audio command is none")
 
   frame.clear()
   test::equal(frame.length(), size_t::from(0), "clear empties audio frame")
   test::is_true(frame.is_empty(), "audio frame empty after clear")
+
+test_spatial_contract = -> void
+  test::equal(orquium::spatial_attenuation(0.5, 1.0, 10.0), 1.0, "inside minimum distance full volume")
+  test::equal(orquium::spatial_attenuation(10.0, 1.0, 10.0), 0.0, "at maximum distance silent")
+  test::is_true(math::abs(orquium::spatial_attenuation(5.5, 1.0, 10.0) - 0.5) < 0.0001, "linear attenuation midpoint")
+  test::equal(orquium::spatial_pan(orquium::Vector3(10.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0)), 1.0, "source on right pans right")
+  test::equal(orquium::spatial_pan(orquium::Vector3(-10.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0)), -1.0, "source on left pans left")
+  test::equal(orquium::spatial_pan(orquium::Vector3(0.0, 0.0, -10.0), orquium::Vector3(0.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0)), 0.0, "source centered ahead has zero pan")
 
 test_host_requests_and_frame_output = -> void
   mut output = orquium::FrameOutput()
@@ -89,4 +108,5 @@ test_host_requests_and_frame_output = -> void
 
 main = -> void
   test_audio_command_payloads()
+  test_spatial_contract()
   test_host_requests_and_frame_output()
