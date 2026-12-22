@@ -1,0 +1,106 @@
+-- F3 reference application: explicit screens, frame-boundary transitions,
+-- pause retaining the play session, automatic pause stopping remaining steps,
+-- clock reset and queued intents.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+invoke "../examples/application/application" as app
+
+test_screen_lifecycle_and_persistent_state = -> void
+  mut application = app::create_application()
+  test::is_true(app::application_is_loading(application), "application starts loading")
+  test::equal(application.launch_count, 1, "persistent launch count initialized")
+  loading_report = app::run_application_frame( mut application, 1.0, 1)
+  test::equal(loading_report.screen_name, "loading", "loading frame stays on loading")
+  test::equal(loading_report.fixed_steps_run, 0, "loading runs no steps")
+  test::equal(application.total_frames, int64_t::from(1), "frame count persists")
+
+  app::enqueue_intent( mut application, app::AppIntent::CompleteLoading)
+  menu_report = app::run_application_frame( mut application, 0.1, 0)
+  test::equal(menu_report.screen_name, "menu", "loading completes to menu")
+  test::equal(menu_report.total_transitions, int64_t::from(1), "first transition recorded")
+  test::is_true(app::application_is_menu(application), "menu predicate matches")
+
+  app::enqueue_intent( mut application, app::AppIntent::StartGame)
+  start_report = app::run_application_frame( mut application, 0.125, 1)
+  test::equal(start_report.screen_name, "play", "start game enters play")
+  test::equal(start_report.fixed_steps_run, 7, "0.125 seconds runs seven 60 Hz steps")
+  test::equal(start_report.play_ticks, int64_t::from(7), "play ticks advance")
+  test::is_true(app::play_paddle_position_of(application) > 0.0, "input moves paddle")
+  test::equal(application.launch_count, 1, "persistent launch count survives transitions")
+  test::equal(application.best_score, 0, "best score starts at zero")
+
+  app::enqueue_intent( mut application, app::AppIntent::RecordScore(25))
+  app::enqueue_intent( mut application, app::AppIntent::PauseGame)
+  pause_report = app::run_application_frame( mut application, 0.5, 1)
+  test::equal(pause_report.screen_name, "pause", "pause intent transitions at boundary")
+  test::equal(pause_report.fixed_steps_run, 0, "paused frame runs no steps")
+  test::equal(application.best_score, 25, "recorded score persists")
+  ticks_at_pause = app::play_ticks_of(application)
+  paddle_at_pause = app::play_paddle_position_of(application)
+  test::equal(ticks_at_pause, int64_t::from(7), "paused play state retained")
+
+  paused_frame = app::run_application_frame( mut application, 10.0, -1)
+  test::equal(paused_frame.fixed_steps_run, 0, "long frame while paused runs no steps")
+  test::equal(app::play_ticks_of(application), ticks_at_pause, "pause retains play ticks")
+  test::equal(app::play_paddle_position_of(application), paddle_at_pause, "pause retains paddle position")
+
+  app::enqueue_intent( mut application, app::AppIntent::ResumeGame)
+  resume_report = app::run_application_frame( mut application, 0.05, 1)
+  test::equal(resume_report.screen_name, "play", "resume returns to play")
+  test::equal(resume_report.fixed_steps_run, 3, "resumed frame runs newly accumulated steps")
+  test::equal(app::play_ticks_of(application), ticks_at_pause + int64_t::from(3), "ticks continue from retained state")
+
+  app::enqueue_intent( mut application, app::AppIntent::OpenEditor)
+  editor_report = app::run_application_frame( mut application, 0.1, 0)
+  test::equal(editor_report.screen_name, "editor", "open editor enters editor")
+  app::enqueue_intent( mut application, app::AppIntent::ReturnToMenu)
+  return_report = app::run_application_frame( mut application, 0.1, 0)
+  test::equal(return_report.screen_name, "menu", "return to menu enters menu")
+  test::equal(application.launch_count, 1, "persistent state remains after returning to menu")
+
+test_auto_pause_stops_remaining_steps_and_resets_clock = -> void
+  mut application = app::create_application()
+  app::enqueue_intent( mut application, app::AppIntent::CompleteLoading)
+  app::run_application_frame( mut application, 0.0, 0)
+  app::enqueue_intent( mut application, app::AppIntent::StartGame)
+  app::run_application_frame( mut application, 0.0, 0)
+  test::is_true(app::application_is_play(application), "application is playing")
+
+  application.pause_after_ticks = int64_t::from(1)
+  auto_report = app::run_application_frame( mut application, 0.25, 1)
+  test::equal(auto_report.screen_name, "pause", "auto pause applies at frame boundary")
+  test::equal(auto_report.fixed_steps_run, 1, "remaining planned steps are discarded")
+  test::equal(auto_report.play_ticks, int64_t::from(1), "only one step simulated")
+  test::equal(auto_report.clock_completed_steps, int64_t::from(0), "transition reset clock counters")
+  test::is_true(app::application_is_pause(application), "application pauses automatically")
+  test::equal(application.diagnostics.transitions(), int64_t::from(3), "all transitions counted")
+
+  application.pause_after_ticks = int64_t::from(0)
+  app::enqueue_intent( mut application, app::AppIntent::ResumeGame)
+  fresh_report = app::run_application_frame( mut application, 0.017, 0)
+  test::equal(fresh_report.screen_name, "play", "resume after auto pause")
+  test::equal(fresh_report.fixed_steps_run, 1, "fresh accumulator grants exactly one step")
+  test::equal(application.diagnostics.maximum_step_hits(), int64_t::from(1), "frame budget hit recorded before transition reset")
+  test::is_true(application.diagnostics.discarded_seconds() > 0.0, "discarded fixed time recorded")
+
+test_quit_intent_and_editor_transitions = -> void
+  mut application = app::create_application()
+  app::enqueue_intent( mut application, app::AppIntent::CompleteLoading)
+  app::run_application_frame( mut application, 0.0, 0)
+  app::enqueue_intent( mut application, app::AppIntent::StartGame)
+  app::run_application_frame( mut application, 0.0, 0)
+  app::enqueue_intent( mut application, app::AppIntent::PauseGame)
+  app::run_application_frame( mut application, 0.0, 0)
+  app::enqueue_intent( mut application, app::AppIntent::OpenEditor)
+  editor_report = app::run_application_frame( mut application, 0.0, 0)
+  test::equal(editor_report.screen_name, "editor", "editor opens from pause")
+  app::enqueue_intent( mut application, app::AppIntent::Quit)
+  quit_report = app::run_application_frame( mut application, 0.0, 0)
+  test::is_true(quit_report.quit_requested, "quit intent is reported")
+  test::is_true(application.quit_requested, "quit flag persists on application")
+
+main = -> void
+  test_screen_lifecycle_and_persistent_state()
+  test_auto_pause_stops_remaining_steps_and_resets_clock()
+  test_quit_intent_and_editor_transitions()

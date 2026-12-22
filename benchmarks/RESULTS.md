@@ -150,3 +150,37 @@ uses the stable merge sort over explicit ordering keys. Asset lifecycle
 includes request deduplication lookup, load completion, release queueing and
 post-presentation acknowledgement. Results are informational for this machine,
 not pass/fail thresholds.
+
+## F3 — Scene, replay and save baseline
+
+**Environment** (same machine as F2)
+
+- CPU: Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz
+- OS kernel: Linux 7.3.9-300.fc45.x86_64
+- Compiler: PenguScript 0.4.0, pengu toolchain 0.1.0
+- Native C++ compiler: g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+- Samples per metric: 5, no separate warmup
+- Target: native C++
+
+Command:
+
+```sh
+pengu run benchmarks/scene_loop.pengu
+```
+
+| Operation | Size | Minimum ns/op | Mean ns/op |
+|---|---:|---:|---:|
+| scene entity spawn with two components | 10,000 entities | 6,010.702 | 6,483.339 |
+| pong fixed step and extraction | 1,000 steps | 53,540.278 | 54,094.286 |
+| pong queued command apply | 5,000 commands | 1,144.795 | 1,259.533 |
+| pong event emit and publish | 5,000 events | 100.983 | 101.919 |
+
+Checksum: `125090`.
+
+The entity lifecycle metric times spawning 10,000 entities into a registry and
+two sparse pools; teardown is validated through the checksum but excluded from
+the spawn sample. The Pong step metric includes scene creation, command drain,
+scripted input, movement, scoring, neutral draw extraction and event publish
+for 1,000 fixed steps. Command application measures draining 5,000 valid
+queued commands. Event measurement emits 5,000 events and publishes one batch.
+Results are informational for this machine, not pass/fail thresholds.

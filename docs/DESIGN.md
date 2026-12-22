@@ -890,3 +890,38 @@ automatic serialization enters the core in F2.
 
 Deferred items may be added later without changing the explicit scene and
 command contracts described here.
+
+
+## 15. F3 implementation surface
+
+- `src/rng.pengu` adds `Rng`, a value-type Park-Miller minimal-standard
+  generator (modulus `2147483647`, multiplier `48271`) whose intermediate
+  products fit signed 64-bit integers. Seeds and restored states normalize to
+  `[1, modulus - 1]`. It exposes `next_raw`, `next_unit`, range helpers,
+  `chance`, `fork_stream`, `state`, `restore` and `reseed`. No global random
+  state exists.
+- `src/diagnostics.pengu` adds app-held `Diagnostics` counters for stale and
+  processed commands, discarded fixed seconds, maximum-step hits, queue high
+  water, asset errors, validation failures, transitions and published events.
+  It never prints or logs and can be reset explicitly.
+- Scene patterns are documented in `docs/SCENES.md` and exercised by
+  `examples/pong/pong_scene.pengu`: explicit registry/pools/resources, queue
+  commands with stale-identity accounting, double-buffered events, direct
+  systems with fixed order, centralized despawn before registry destroy,
+  per-scene validation and deterministic replay.
+- `examples/application/application.pengu` demonstrates the Loading, Menu,
+  Play, Pause and Editor screen state machine. Pause retains the play session;
+  transitions requested during fixed steps stop the remaining batch, apply at
+  the frame boundary and reset the fixed clock. Queued intents are applied at
+  frame start.
+- `examples/crud/save_model.pengu` demonstrates plain-data DTOs, CRUD,
+  validation, versioned JSON encoding/decoding and explicit version-1 to
+  version-2 migration. Runtime pools, identities and handles are never
+  serialized; see `docs/SAVE.md`.
+- Diagnostics are documented in `docs/DIAGNOSTICS.md`. F3 tests cover RNG
+  reference vectors and forks, every diagnostic counter, scene invariants and
+  stale commands, deterministic Pong replay, application screen/transition
+  behavior and save round-trip/migration/rejection cases.
+- `benchmarks/scene_loop.pengu` measures large-lifecycle spawn, Pong fixed
+  steps with extraction, queued command application and event publish;
+  recorded results are in `benchmarks/RESULTS.md`.

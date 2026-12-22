@@ -1,0 +1,53 @@
+-- F3 application-held diagnostics counters and reset behavior.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+
+test_records_all_counters = -> void
+  mut diagnostics = orquium::Diagnostics()
+  test::equal(diagnostics.stale_commands(), int64_t::from(0), "starts at zero stale commands")
+  diagnostics.record_stale_command()
+  diagnostics.record_stale_command()
+  diagnostics.record_processed_commands(int64_t::from(5))
+  diagnostics.record_discarded_seconds(0.25)
+  diagnostics.record_discarded_seconds(-1.0)
+  diagnostics.record_queue_length(size_t::from(4))
+  diagnostics.record_queue_length(size_t::from(9))
+  diagnostics.record_queue_length(size_t::from(2))
+  diagnostics.record_asset_error()
+  diagnostics.record_validation_failure()
+  diagnostics.record_transition()
+  diagnostics.record_published_events(size_t::from(3))
+  test::equal(diagnostics.stale_commands(), int64_t::from(2), "stale command count")
+  test::equal(diagnostics.processed_commands(), int64_t::from(5), "processed command count")
+  test::equal(diagnostics.discarded_seconds(), 0.25, "discarded seconds accumulate non-negative")
+  test::equal(diagnostics.queue_high_water(), int64_t::from(9), "queue high water keeps peak")
+  test::equal(diagnostics.asset_errors(), int64_t::from(1), "asset error count")
+  test::equal(diagnostics.validation_failures(), int64_t::from(1), "validation failure count")
+  test::equal(diagnostics.transitions(), int64_t::from(1), "transition count")
+  test::equal(diagnostics.published_events(), int64_t::from(3), "published event count")
+  test::equal(diagnostics.maximum_step_hits(), int64_t::from(0), "no max-step hits yet")
+
+test_frame_timing_budget_and_reset = -> void
+  mut diagnostics = orquium::Diagnostics()
+  timing = orquium::FrameTiming(4, 0.25, 1.0, 0.0, 0.5, false)
+  diagnostics.record_frame_timing(timing, 4)
+  test::equal(diagnostics.maximum_step_hits(), int64_t::from(1), "budget hit counted at configured maximum")
+  test::equal(diagnostics.discarded_seconds(), 0.5, "discarded time recorded")
+  short_timing = orquium::FrameTiming(1, 0.25, 0.25, 0.0, 0.0, false)
+  diagnostics.record_frame_timing(short_timing, 4)
+  test::equal(diagnostics.maximum_step_hits(), int64_t::from(1), "short frame not budget hit")
+  diagnostics.reset()
+  test::equal(diagnostics.stale_commands(), int64_t::from(0), "reset clears stale commands")
+  test::equal(diagnostics.processed_commands(), int64_t::from(0), "reset clears processed commands")
+  test::equal(diagnostics.discarded_seconds(), 0.0, "reset clears discarded time")
+  test::equal(diagnostics.maximum_step_hits(), int64_t::from(0), "reset clears budget hits")
+  test::equal(diagnostics.queue_high_water(), int64_t::from(0), "reset clears high water")
+  test::equal(diagnostics.asset_errors(), int64_t::from(0), "reset clears asset errors")
+  test::equal(diagnostics.validation_failures(), int64_t::from(0), "reset clears validation failures")
+  test::equal(diagnostics.transitions(), int64_t::from(0), "reset clears transitions")
+  test::equal(diagnostics.published_events(), int64_t::from(0), "reset clears published events")
+
+main = -> void
+  test_records_all_counters()
+  test_frame_timing_budget_and_reset()

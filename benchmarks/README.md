@@ -35,7 +35,7 @@ added starting in F1.
 | Entity registry | `entity_registry.pengu` (F1) | Create, destroy and slot reuse cycles | Minimum and mean nanoseconds per operation |
 | Queue and event log | `flow.pengu` (F1) | Queue push, drain, steady push/pop and event emit/publish/read | Minimum and mean nanoseconds per operation |
 | Fixed clock, input gate and assets | F2 (`benchmarks/frame_primitives.pengu`) | Clock frames, gate begin/latch/fixed-step, asset request/complete/release/acknowledge cycles | Time per frame/cycle |
-| Scene loop | F3 | Pong-scale and large scene (tens of thousands of entities) update and draw extraction | Frame time, per-system time |
+| Scene loop | `scene_loop.pengu` (F3) | Large lifecycle spawn, Pong fixed steps/extraction, queued command apply and event publish | Minimum and mean nanoseconds per operation |
 | Draw list | F2 (`benchmarks/frame_primitives.pengu`) | Append rectangles, stable sort 1k/5k commands | Time per command |
 | Kit overlay | F7 | Same workload through core and through kit | Relative time |
 
@@ -52,6 +52,8 @@ benchmarks/
   storage_pool.pengu       F1 pool benchmark
   entity_registry.pengu    F1 registry benchmark
   flow.pengu               F1 queue and event log benchmark
+  frame_primitives.pengu   F2 clock, input, draw and asset benchmark
+  scene_loop.pengu         F3 scene, Pong replay, command and event benchmark
   support/                 shared measurement reporting helper
 ```
 
@@ -61,6 +63,8 @@ Run current benchmarks with:
 pengu run benchmarks/storage_pool.pengu
 pengu run benchmarks/entity_registry.pengu
 pengu run benchmarks/flow.pengu
+pengu run benchmarks/frame_primitives.pengu
+pengu run benchmarks/scene_loop.pengu
 ```
 
 A benchmark program imports core modules through the package and prints

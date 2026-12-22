@@ -1,0 +1,275 @@
+-- Pure headless CRUD and versioned save reference.
+--
+-- Runtime scenes hold sparse-set pools and opaque handles that must never be
+-- serialized. This example keeps a separate plain-data document, edits it
+-- through CRUD functions, validates it, encodes it as versioned JSON and
+-- migrates older version-1 saves into the current version-2 shape.
+
+realm orquium_crud
+
+invoke "../../src/lib" as orquium
+invoke "std/json" as json
+
+-- Editable building record stored in a save document.
+rune BuildingRecord
+  id: int
+  name: string
+  x: double
+  y: double
+  level: int
+  enabled: bool
+
+  constructor(record_id: int = 0, record_name: string = "", position_x: double = 0.0, position_y: double = 0.0, record_level: int = 1, is_enabled: bool = true)
+    @id = record_id
+    @name = record_name
+    @x = position_x
+    @y = position_y
+    @level = record_level
+    @enabled = is_enabled
+
+-- Current save document. schema_version is always 2 after migration or load.
+rune WorldDocument
+  schema_version: int
+  wallet: int
+  selected_id: int
+  buildings: vector<BuildingRecord>
+
+  constructor()
+    @schema_version = 2
+    @wallet = 0
+    @selected_id = 0
+    @buildings = []
+
+-- Result of a load, migration or validation operation.
+rune SaveLoadResult
+  succeeded: bool
+  error_message: string
+  document: WorldDocument
+
+  constructor()
+    @succeeded = false
+    @error_message = ""
+    @document = WorldDocument()
+
+-- Creates an empty current-version document.
+create_document = (initial_wallet: int) -> WorldDocument
+  mut document = WorldDocument()
+  document.wallet = initial_wallet
+  document
+
+-- Finds a record index by id, or -1 when absent.
+find_building_index = (document: WorldDocument, record_id: int) -> int
+  mut found_index: int = -1
+  for index in 0..<#document.buildings
+    record = document.buildings[index]
+    if record.id == record_id and found_index < 0
+      found_index = index
+  found_index
+
+find_building = (document: WorldDocument, record_id: int) -> BuildingRecord?
+  index = find_building_index(document, record_id)
+  if index < 0
+    return none
+  document.buildings[index]
+
+-- Creates a building. Rejects duplicate ids, non-positive ids, empty names
+-- and levels below one.
+create_building = ( mut document: WorldDocument, record: BuildingRecord) -> bool
+  if record.id <= 0 or record.level < 1 or record.name == ""
+    return false
+  if find_building_index(document, record.id) >= 0
+    return false
+  document.buildings.push(record)
+  true
+
+-- Updates an existing building by id.
+update_building = ( mut document: WorldDocument, record: BuildingRecord) -> bool
+  index = find_building_index(document, record.id)
+  if index < 0
+    return false
+  if record.level < 1 or record.name == ""
+    return false
+  document.buildings[index] = record
+  true
+
+-- Deletes a building by id. Clears selection when the selected record goes.
+delete_building = ( mut document: WorldDocument, record_id: int) -> bool
+  index = find_building_index(document, record_id)
+  if index < 0
+    return false
+  document.buildings.remove_at(index)
+  if document.selected_id == record_id
+    document.selected_id = 0
+  true
+
+select_building = ( mut document: WorldDocument, record_id: int) -> bool
+  if record_id != 0
+    if find_building_index(document, record_id) < 0
+      return false
+  document.selected_id = record_id
+  true
+
+-- Validates the plain-data document. Returns an empty string when valid,
+-- otherwise a descriptive error message.
+validate_document = (document: WorldDocument) -> string
+  if document.schema_version != 2
+    return "unsupported schema version"
+  if document.wallet < 0
+    return "wallet cannot be negative"
+  if document.selected_id != 0
+    if find_building_index(document, document.selected_id) < 0
+      return "selected building does not exist"
+  for index in 0..<#document.buildings
+    record = document.buildings[index]
+    if record.id <= 0
+      return "building id must be positive"
+    if record.name == ""
+      return "building name cannot be empty"
+    if record.level < 1
+      return "building level must be at least one"
+    for other_index in 0..<#document.buildings
+      if other_index != index
+        other = document.buildings[other_index]
+        if other.id == record.id
+          return "duplicate building id"
+  ""
+
+-- Encodes a document into the current version-2 JSON save format.
+encode_document = (document: WorldDocument) -> string
+  mut building_values: vector<json::Value> = []
+  for index in 0..<#document.buildings
+    record = document.buildings[index]
+    building_keys = vector<string>["id", "name", "x", "y", "level", "enabled"]
+    building_fields = vector<json::Value>[json::int_value(record.id), json::text_value(record.name), json::number_value(record.x), json::number_value(record.y), json::int_value(record.level), json::bool_value(record.enabled)]
+    building_values.push(json::object_value(building_keys, building_fields))
+  keys = vector<string>["version", "wallet", "selected_id", "buildings"]
+  fields = vector<json::Value>[json::int_value(document.schema_version), json::int_value(document.wallet), json::int_value(document.selected_id), json::array_value(building_values)]
+  json::stringify(json::object_value(keys, fields))
+
+-- Builds a failed load result with a message.
+make_load_failure = (message: string) -> SaveLoadResult
+  mut result = SaveLoadResult()
+  result.succeeded = false
+  result.error_message = message
+  result
+
+-- Reads a required integer field from a JSON object.
+read_int_field = (value: json::Value, key: string) -> int?
+  field_option = json::get(value, key)
+  if field_option.is_none()
+    return none
+  field_value: json::Value = field_option.value()
+  json::as_int(field_value)
+
+-- Reads a required double field from a JSON object.
+read_double_field = (value: json::Value, key: string) -> double?
+  field_option = json::get(value, key)
+  if field_option.is_none()
+    return none
+  field_value: json::Value = field_option.value()
+  json::as_number(field_value)
+
+-- Reads a required text field from a JSON object.
+read_text_field = (value: json::Value, key: string) -> string?
+  field_option = json::get(value, key)
+  if field_option.is_none()
+    return none
+  field_value: json::Value = field_option.value()
+  json::as_text(field_value)
+
+-- Reads a required boolean field from a JSON object.
+read_bool_field = (value: json::Value, key: string) -> bool?
+  field_option = json::get(value, key)
+  if field_option.is_none()
+    return none
+  field_value: json::Value = field_option.value()
+  json::as_bool(field_value)
+
+-- Decodes a current version-2 save object.
+decode_version_two = (root: json::Value) -> SaveLoadResult
+  mut result = SaveLoadResult()
+  wallet_option = read_int_field(root, "wallet")
+  if wallet_option.is_none()
+    return make_load_failure("missing or invalid wallet")
+  selected_option = read_int_field(root, "selected_id")
+  if selected_option.is_none()
+    return make_load_failure("missing or invalid selected_id")
+  buildings_value_option = json::get(root, "buildings")
+  if buildings_value_option.is_none()
+    return make_load_failure("missing buildings")
+  buildings_object: json::Value = buildings_value_option.value()
+  buildings_array_option = json::as_array(buildings_object)
+  if buildings_array_option.is_none()
+    return make_load_failure("buildings must be an array")
+  mut document = create_document(wallet_option.value())
+  document.selected_id = selected_option.value()
+  mut buildings: vector<BuildingRecord> = []
+  for index in 0..<#buildings_array_option.value()
+    building_value = buildings_array_option.value()[index]
+    id_option = read_int_field(building_value, "id")
+    name_option = read_text_field(building_value, "name")
+    x_option = read_double_field(building_value, "x")
+    y_option = read_double_field(building_value, "y")
+    level_option = read_int_field(building_value, "level")
+    enabled_option = read_bool_field(building_value, "enabled")
+    if id_option.is_none() or name_option.is_none() or x_option.is_none() or y_option.is_none() or level_option.is_none() or enabled_option.is_none()
+      return make_load_failure("invalid building record")
+    buildings.push(BuildingRecord(id_option.value(), name_option.value(), x_option.value(), y_option.value(), level_option.value(), enabled_option.value()))
+  document.buildings = buildings
+  result.succeeded = true
+  result.document = document
+  result
+
+-- Decodes and migrates a legacy version-1 save. Version 1 lacked wallet,
+-- selected_id, level and enabled fields; they receive documented defaults.
+decode_version_one = (root: json::Value) -> SaveLoadResult
+  mut result = SaveLoadResult()
+  buildings_value_option = json::get(root, "buildings")
+  if buildings_value_option.is_none()
+    return make_load_failure("missing buildings")
+  buildings_object: json::Value = buildings_value_option.value()
+  buildings_array_option = json::as_array(buildings_object)
+  if buildings_array_option.is_none()
+    return make_load_failure("buildings must be an array")
+  mut document = create_document(0)
+  document.schema_version = 2
+  mut buildings: vector<BuildingRecord> = []
+  for index in 0..<#buildings_array_option.value()
+    building_value = buildings_array_option.value()[index]
+    id_option = read_int_field(building_value, "id")
+    name_option = read_text_field(building_value, "name")
+    x_option = read_double_field(building_value, "x")
+    y_option = read_double_field(building_value, "y")
+    if id_option.is_none() or name_option.is_none() or x_option.is_none() or y_option.is_none()
+      return make_load_failure("invalid legacy building record")
+    buildings.push(BuildingRecord(id_option.value(), name_option.value(), x_option.value(), y_option.value(), 1, true))
+  document.buildings = buildings
+  result.succeeded = true
+  result.document = document
+  result
+
+-- Parses a JSON save, migrates supported older versions and validates the
+-- resulting current-version document. Unknown versions are rejected.
+load_document_text = (save_text: string) -> SaveLoadResult
+  parsed = json::parse(save_text)
+  if parsed.is_none()
+    return make_load_failure(json::error(save_text).value_or("invalid save JSON"))
+  root: json::Value = parsed.value()
+  version_option = read_int_field(root, "version")
+  if version_option.is_none()
+    return make_load_failure("missing or invalid version")
+  version_number: int = version_option.value()
+  mut decoded = SaveLoadResult()
+  if version_number == 2
+    decoded = decode_version_two(root)
+  else if version_number == 1
+    decoded = decode_version_one(root)
+  else
+    return make_load_failure("unsupported save version")
+  if not decoded.succeeded
+    return decoded
+  validation_message = validate_document(decoded.document)
+  if validation_message != ""
+    decoded.succeeded = false
+    decoded.error_message = validation_message
+  decoded

@@ -1,0 +1,93 @@
+-- Deterministic seeded pseudo-random generator.
+--
+-- Rng is a value type with serializable internal state. It uses the
+-- Park-Miller minimal-standard generator (modulus 2147483647, multiplier
+-- 48271), whose intermediate products fit exactly in signed 64-bit integers.
+-- The library never owns global random state: each scene or application keeps
+-- its own Rng and can save, restore or fork it explicitly.
+
+realm orquium
+
+invoke "./limits" as limits
+
+-- Deterministic pseudo-random stream.
+rune Rng
+  private state_value: int64_t
+
+  constructor(initial_seed: int64_t = limits::rng_default_state)
+    mut normalized: int64_t = initial_seed % limits::rng_modulus
+    if normalized == int64_t::from(0)
+      normalized = int64_t::from(1)
+    else if normalized < int64_t::from(0)
+      normalized = normalized + limits::rng_modulus
+    @state_value = normalized
+
+enchanting Rng
+  -- Current serializable state in [1, modulus - 1].
+  state = -> int64_t
+    @state_value
+
+  -- Replaces the generator state from a saved value.
+  mut restore = (saved_state: int64_t) -> void
+    mut normalized: int64_t = saved_state % limits::rng_modulus
+    if normalized == int64_t::from(0)
+      normalized = int64_t::from(1)
+    else if normalized < int64_t::from(0)
+      normalized = normalized + limits::rng_modulus
+    @state_value = normalized
+
+  -- Resets the generator to a seed.
+  mut reseed = (seed_value: int64_t) -> void
+    mut normalized: int64_t = seed_value % limits::rng_modulus
+    if normalized == int64_t::from(0)
+      normalized = int64_t::from(1)
+    else if normalized < int64_t::from(0)
+      normalized = normalized + limits::rng_modulus
+    @state_value = normalized
+
+  -- Advances the generator and returns the next raw integer in [1, modulus - 1].
+  mut next_raw = -> int64_t
+    @state_value = (@state_value * limits::rng_multiplier) % limits::rng_modulus
+    @state_value
+
+  -- Returns a uniform double in [0, 1).
+  mut next_unit = -> double
+    raw: int64_t = @next_raw()
+    (raw as double) / (limits::rng_modulus as double)
+
+  -- Returns a uniform double in [minimum, maximum) for maximum > minimum.
+  mut next_range_double = (minimum: double, maximum: double) -> double
+    if maximum <= minimum
+      return minimum
+    minimum + @next_unit() * (maximum - minimum)
+
+  -- Returns a uniform integer in [minimum, maximum] inclusive.
+  mut next_range_int = (minimum: int, maximum: int) -> int
+    if maximum <= minimum
+      return minimum
+    span: int64_t = int64_t::from(maximum) - int64_t::from(minimum) + int64_t::from(1)
+    @next_raw()
+    offset_value = @state_value % span
+    converted = int::try_from(offset_value)
+    minimum + converted.value_or(0)
+
+  -- Returns true with the supplied probability in [0, 1].
+  mut chance = (probability: double) -> bool
+    if probability <= 0.0
+      return false
+    if probability >= 1.0
+      return true
+    @next_unit() < probability
+
+  -- Creates an independent child generator derived from this state and salt.
+  -- The parent stream is not advanced.
+  mut fork_stream = (salt: int) -> Rng
+    mut salt_value: int64_t = int64_t::from(salt)
+    if salt_value < int64_t::from(0)
+      salt_value = -salt_value
+    mut derived: int64_t = (@state_value + salt_value * limits::rng_fork_multiplier) % limits::rng_modulus
+    if derived == int64_t::from(0)
+      derived = int64_t::from(1)
+    else if derived < int64_t::from(0)
+      derived = derived + limits::rng_modulus
+    Rng(derived)

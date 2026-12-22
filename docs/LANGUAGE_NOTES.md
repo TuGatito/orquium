@@ -427,3 +427,57 @@ diagnostic technique; keep the pure library free of manual C++ compilation.
 - Keep fields private and expose query methods for invariants that depend on
   valid generations or ownership (entity IDs, asset handles, world-bound
   storage).
+
+
+## 14. F3 implementation findings
+
+### 14.1 No static rune methods; normalize inline
+
+PenguScript runes do not support `static` methods. A private helper defined
+inside a rune was parsed as a field and failed. Seed normalization is repeated
+inline in `Rng`'s constructor, `restore` and `reseed`; top-level helper
+functions remain available outside rune methods. Watch the Park-Miller edge
+case: a zero seed must map to `1`, not to the modulus, otherwise the next
+product reduces to zero and the stream collapses.
+
+### 14.2 `parent` is a reserved identifier
+
+A test local named `parent` failed to parse even though it looked like an
+ordinary identifier. Use names such as `parent_generator`.
+
+### 14.3 JSON helpers are free functions, not Value methods
+
+`std/json` defines `Value` as an omen and exposes `as_int`, `as_number`,
+`as_text`, `as_array` and similar helpers as realm functions. Write
+`json::as_int(value)` and `json::get(value, key)`; calling
+`value.as_int()` is rejected. Because omens from another realm cannot be
+matched in user code, the CRUD reference uses only these accessors and never
+matches `json::Value`.
+
+### 14.4 Omens in rune fields and branch typing
+
+Storing an arbitrary omen directly as a rune field risks default-construction
+failure. The application reference stores a small screen code and converts it
+to the public `Screen` omen through `screen_of`, keeping the rune
+constructible. In `if` and `match` branches, a branch ending in a non-void call
+must end with an assignment or other void expression so branches share a
+common type; this matters when ignoring boolean returns from pool methods or
+despawn helpers.
+
+### 14.5 Mutable locals and optional inference
+
+Loop accumulators, clamped values (`combined`, `difference`) and copied
+components that are modified (`velocity`) must be declared `mut` at first
+binding. As in F1/F2, assign generic option `.value()` results to explicitly
+typed locals before reading fields; expressions such as
+`positions.get(entity).value().y` lose the concrete component type in current
+code generation.
+
+### 14.6 Pure reference layout
+
+Examples live under `examples/<name>/` and are imported with relative paths by
+tests and benchmarks. Each example declares its own realm and imports core
+through `../src/lib` (or `../../src/lib` from a subdirectory). Top-level
+functions in the example realm access private fields only within the same
+realm; tests use the exported top-level query and helper functions instead of
+matching example omens across realms.

@@ -1,0 +1,128 @@
+-- F3 headless CRUD and save contract: create/read/update/delete, validation,
+-- versioned encoding, round trip, version-1 migration and rejection of
+-- malformed or unsupported saves.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+invoke "../examples/crud/save_model" as crud
+
+test_crud_and_validation = -> void
+  mut document = crud::create_document(500)
+  test::equal(crud::validate_document(document), "", "empty document is valid")
+  first = crud::BuildingRecord(1, "Town Hall", 10.5, 20.0, 2, true)
+  second = crud::BuildingRecord(2, "Farm", -4.0, 8.0, 1, true)
+  test::is_true(crud::create_building( mut document, first), "create first building")
+  test::is_true(crud::create_building( mut document, second), "create second building")
+  test::is_false(crud::create_building( mut document, first), "duplicate id rejected")
+  test::is_false(crud::create_building( mut document, crud::BuildingRecord(0, "Bad", 0.0, 0.0, 1, true)), "non-positive id rejected")
+  test::is_false(crud::create_building( mut document, crud::BuildingRecord(3, "", 0.0, 0.0, 1, true)), "empty name rejected")
+  test::is_false(crud::create_building( mut document, crud::BuildingRecord(3, "Bad", 0.0, 0.0, 0, true)), "invalid level rejected")
+  test::equal(#document.buildings, 2, "two buildings stored")
+
+  found_option = crud::find_building(document, 2)
+  test::is_some(found_option, "read building by id")
+  if found_option.is_some()
+    found: crud::BuildingRecord = found_option.value()
+    test::equal(found.name, "Farm", "read name matches")
+    test::equal(found.x, -4.0, "read coordinate matches")
+  test::is_true(crud::select_building( mut document, 2), "select existing building")
+  test::is_false(crud::select_building( mut document, 99), "select missing building fails")
+
+  updated = crud::BuildingRecord(2, "Grand Farm", -4.0, 8.0, 3, false)
+  test::is_true(crud::update_building( mut document, updated), "update existing building")
+  test::is_false(crud::update_building( mut document, crud::BuildingRecord(77, "Missing", 0.0, 0.0, 1, true)), "update missing building fails")
+  reloaded = crud::find_building(document, 2)
+  if reloaded.is_some()
+    record: crud::BuildingRecord = reloaded.value()
+    test::equal(record.name, "Grand Farm", "updated name stored")
+    test::equal(record.level, 3, "updated level stored")
+    test::is_false(record.enabled, "updated enabled flag stored")
+
+  test::is_true(crud::delete_building( mut document, 2), "delete selected building")
+  test::is_false(crud::delete_building( mut document, 2), "deleting twice fails")
+  test::equal(document.selected_id, 0, "deleting selected building clears selection")
+  test::equal(#document.buildings, 1, "one building remains")
+  test::equal(crud::validate_document(document), "", "document remains valid after edits")
+
+test_encode_decode_round_trip = -> void
+  mut document = crud::create_document(750)
+  crud::create_building( mut document, crud::BuildingRecord(11, "Mine", 3.5, -2.25, 4, true))
+  crud::create_building( mut document, crud::BuildingRecord(12, "Quarry", 12.0, 6.0, 2, false))
+  crud::select_building( mut document, 11)
+  text = crud::encode_document(document)
+  test::is_true(text != "", "encoding produces text")
+  result = crud::load_document_text(text)
+  test::is_true(result.succeeded, "round trip load succeeds")
+  test::equal(result.error_message, "", "successful load has no error")
+  loaded = result.document
+  test::equal(loaded.schema_version, 2, "loaded document version is current")
+  test::equal(loaded.wallet, 750, "wallet round trips")
+  test::equal(loaded.selected_id, 11, "selection round trips")
+  test::equal(#loaded.buildings, 2, "building count round trips")
+  if #loaded.buildings == 2
+    first: crud::BuildingRecord = loaded.buildings[0]
+    second: crud::BuildingRecord = loaded.buildings[1]
+    test::equal(first.id, 11, "first id round trips")
+    test::equal(first.name, "Mine", "first name round trips")
+    test::equal(first.x, 3.5, "first x round trips")
+    test::equal(first.y, -2.25, "first y round trips")
+    test::equal(first.level, 4, "first level round trips")
+    test::is_true(first.enabled, "first enabled flag round trips")
+    test::equal(second.id, 12, "second id round trips")
+    test::is_false(second.enabled, "second disabled flag round trips")
+
+test_migrates_version_one_save = -> void
+  legacy_text = "{\"version\":1,\"buildings\":[{\"id\":5,\"name\":\"Old Mill\",\"x\":2.5,\"y\":7.0},{\"id\":6,\"name\":\"Barn\",\"x\":-1.0,\"y\":3.0}]}"
+  result = crud::load_document_text(legacy_text)
+  test::is_true(result.succeeded, "version-1 save migrates")
+  migrated = result.document
+  test::equal(migrated.schema_version, 2, "migration upgrades schema version")
+  test::equal(migrated.wallet, 0, "migration applies wallet default")
+  test::equal(migrated.selected_id, 0, "migration applies selection default")
+  test::equal(#migrated.buildings, 2, "legacy buildings migrated")
+  if #migrated.buildings == 2
+    first: crud::BuildingRecord = migrated.buildings[0]
+    second: crud::BuildingRecord = migrated.buildings[1]
+    test::equal(first.id, 5, "legacy id preserved")
+    test::equal(first.name, "Old Mill", "legacy name preserved")
+    test::equal(first.x, 2.5, "legacy x preserved")
+    test::equal(first.y, 7.0, "legacy y preserved")
+    test::equal(first.level, 1, "legacy level default applied")
+    test::is_true(first.enabled, "legacy enabled default applied")
+    test::equal(second.id, 6, "second legacy record preserved")
+  reencoded = crud::encode_document(migrated)
+  reloaded = crud::load_document_text(reencoded)
+  test::is_true(reloaded.succeeded, "migrated document re-saves cleanly")
+
+test_rejects_unknown_malformed_and_invalid_saves = -> void
+  future = crud::load_document_text("{\"version\":3,\"wallet\":0,\"selected_id\":0,\"buildings\":[]}")
+  test::is_false(future.succeeded, "future version rejected")
+  test::equal(future.error_message, "unsupported save version", "unsupported version message")
+
+  missing_version = crud::load_document_text("{\"buildings\":[]}")
+  test::is_false(missing_version.succeeded, "missing version rejected")
+
+  malformed = crud::load_document_text("{not json")
+  test::is_false(malformed.succeeded, "malformed JSON rejected")
+  test::is_true(malformed.error_message != "", "malformed load reports error")
+
+  duplicate_ids = crud::load_document_text("{\"version\":2,\"wallet\":10,\"selected_id\":0,\"buildings\":[{\"id\":1,\"name\":\"A\",\"x\":0.0,\"y\":0.0,\"level\":1,\"enabled\":true},{\"id\":1,\"name\":\"B\",\"x\":1.0,\"y\":1.0,\"level\":1,\"enabled\":true}]}")
+  test::is_false(duplicate_ids.succeeded, "duplicate ids rejected during load")
+  test::equal(duplicate_ids.error_message, "duplicate building id", "duplicate id validation message")
+
+  invalid_selection = crud::load_document_text("{\"version\":2,\"wallet\":10,\"selected_id\":9,\"buildings\":[]}")
+  test::is_false(invalid_selection.succeeded, "missing selected record rejected")
+  test::equal(invalid_selection.error_message, "selected building does not exist", "selection validation message")
+
+  negative_wallet = crud::load_document_text("{\"version\":2,\"wallet\":-1,\"selected_id\":0,\"buildings\":[]}")
+  test::is_false(negative_wallet.succeeded, "negative wallet rejected")
+  test::equal(negative_wallet.error_message, "wallet cannot be negative", "wallet validation message")
+
+  missing_field = crud::load_document_text("{\"version\":2,\"wallet\":10,\"selected_id\":0,\"buildings\":[{\"id\":1,\"name\":\"A\",\"x\":0.0,\"y\":0.0,\"level\":1}]}")
+  test::is_false(missing_field.succeeded, "missing building field rejected")
+
+main = -> void
+  test_crud_and_validation()
+  test_encode_decode_round_trip()
+  test_migrates_version_one_save()
+  test_rejects_unknown_malformed_and_invalid_saves()

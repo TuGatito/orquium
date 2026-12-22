@@ -1,0 +1,105 @@
+-- Application-held diagnostic counters.
+--
+-- Diagnostics is a plain value stored by the application or a scene. It
+-- records observable counts without printing, logging or touching global
+-- state, so runs remain deterministic and testable.
+
+realm orquium
+
+-- Counters for recoverable conditions and frame-level work.
+rune Diagnostics
+  private stale_command_count: int64_t
+  private processed_command_count: int64_t
+  private discarded_fixed_seconds: double
+  private maximum_step_hit_count: int64_t
+  private queue_high_water_count: int64_t
+  private asset_error_count: int64_t
+  private validation_failure_count: int64_t
+  private transition_count: int64_t
+  private published_event_count: int64_t
+
+  constructor()
+    @stale_command_count = int64_t::from(0)
+    @processed_command_count = int64_t::from(0)
+    @discarded_fixed_seconds = 0.0
+    @maximum_step_hit_count = int64_t::from(0)
+    @queue_high_water_count = int64_t::from(0)
+    @asset_error_count = int64_t::from(0)
+    @validation_failure_count = int64_t::from(0)
+    @transition_count = int64_t::from(0)
+    @published_event_count = int64_t::from(0)
+
+enchanting Diagnostics
+  stale_commands = -> int64_t
+    @stale_command_count
+
+  processed_commands = -> int64_t
+    @processed_command_count
+
+  discarded_seconds = -> double
+    @discarded_fixed_seconds
+
+  maximum_step_hits = -> int64_t
+    @maximum_step_hit_count
+
+  queue_high_water = -> int64_t
+    @queue_high_water_count
+
+  asset_errors = -> int64_t
+    @asset_error_count
+
+  validation_failures = -> int64_t
+    @validation_failure_count
+
+  transitions = -> int64_t
+    @transition_count
+
+  published_events = -> int64_t
+    @published_event_count
+
+  mut record_stale_command = -> void
+    @stale_command_count = @stale_command_count + int64_t::from(1)
+
+  mut record_processed_commands = (count: int64_t) -> void
+    @processed_command_count = @processed_command_count + count
+
+  mut record_discarded_seconds = (seconds: double) -> void
+    if seconds > 0.0
+      @discarded_fixed_seconds = @discarded_fixed_seconds + seconds
+
+  mut record_maximum_step_hit = -> void
+    @maximum_step_hit_count = @maximum_step_hit_count + int64_t::from(1)
+
+  mut record_queue_length = (length: size_t) -> void
+    observed: int64_t = int64_t::from(length)
+    if observed > @queue_high_water_count
+      @queue_high_water_count = observed
+
+  mut record_asset_error = -> void
+    @asset_error_count = @asset_error_count + int64_t::from(1)
+
+  mut record_validation_failure = -> void
+    @validation_failure_count = @validation_failure_count + int64_t::from(1)
+
+  mut record_transition = -> void
+    @transition_count = @transition_count + int64_t::from(1)
+
+  mut record_published_events = (count: size_t) -> void
+    @published_event_count = @published_event_count + int64_t::from(count)
+
+  mut record_frame_timing = (timing: FrameTiming, maximum_step_count: int) -> void
+    if timing.discarded_seconds > 0.0
+      @record_discarded_seconds(timing.discarded_seconds)
+    if timing.step_count >= maximum_step_count
+      @record_maximum_step_hit()
+
+  mut reset = -> void
+    @stale_command_count = int64_t::from(0)
+    @processed_command_count = int64_t::from(0)
+    @discarded_fixed_seconds = 0.0
+    @maximum_step_hit_count = int64_t::from(0)
+    @queue_high_water_count = int64_t::from(0)
+    @asset_error_count = int64_t::from(0)
+    @validation_failure_count = int64_t::from(0)
+    @transition_count = int64_t::from(0)
+    @published_event_count = int64_t::from(0)

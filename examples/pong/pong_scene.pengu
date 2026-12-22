@@ -1,0 +1,493 @@
+-- Pure headless Pong reference scene.
+--
+-- The example demonstrates explicit scene state, sparse-set component pools,
+-- queued commands, double-buffered events, direct systems with a visible call
+-- order, a scene validator and deterministic replay. It never touches a
+-- window, clock or device; hosts supply fixed deltas and input frames.
+
+realm orquium_pong
+
+invoke "../../src/lib" as orquium
+
+-- Position component in field units.
+rune PongPosition
+  x: double
+  y: double
+
+  constructor(initial_x: double = 0.0, initial_y: double = 0.0)
+    @x = initial_x
+    @y = initial_y
+
+-- Velocity component in field units per second.
+rune PongVelocity
+  x: double
+  y: double
+
+  constructor(initial_x: double = 0.0, initial_y: double = 0.0)
+    @x = initial_x
+    @y = initial_y
+
+-- Axis-aligned half extents for collision checks.
+rune PongCollider
+  half_width: double
+  half_height: double
+
+  constructor(width_half: double = 0.0, height_half: double = 0.0)
+    @half_width = width_half
+    @half_height = height_half
+
+-- Paddle marker; side 0 is left and side 1 is right.
+rune PongPaddle
+  side: int
+
+  constructor(paddle_side: int = 0)
+    @side = paddle_side
+
+-- Ball marker with radius.
+rune PongBall
+  radius: double
+
+  constructor(ball_radius: double = 0.0)
+    @radius = ball_radius
+
+-- Scene resource holding the match score.
+rune PongScore
+  left: int
+  right: int
+
+  constructor(left_score: int = 0, right_score: int = 0)
+    @left = left_score
+    @right = right_score
+
+-- Scripted input for one fixed step.
+rune PongInputFrame
+  left_direction: int
+  right_direction: int
+
+  constructor(left_value: int = 0, right_value: int = 0)
+    @left_direction = left_value
+    @right_direction = right_value
+
+-- Serializable projection of scene state used by replay assertions.
+rune PongSnapshot
+  left_score: int
+  right_score: int
+  ball_x: double
+  ball_y: double
+  ball_velocity_x: double
+  ball_velocity_y: double
+  left_paddle_y: double
+  right_paddle_y: double
+  alive_entity_count: size_t
+  event_count: size_t
+  draw_command_count: size_t
+
+  constructor()
+    @left_score = 0
+    @right_score = 0
+    @ball_x = 0.0
+    @ball_y = 0.0
+    @ball_velocity_x = 0.0
+    @ball_velocity_y = 0.0
+    @left_paddle_y = 0.0
+    @right_paddle_y = 0.0
+    @alive_entity_count = size_t::from(0)
+    @event_count = size_t::from(0)
+    @draw_command_count = size_t::from(0)
+
+-- Deferred scene commands.
+omen PongCommand
+  SpawnBall
+  SpawnPaddle(int, double)
+  SetPaddleVelocity(orquium::EntityId, double)
+  Despawn(orquium::EntityId)
+  ResetBall
+
+-- Events visible to the rest of the application after publish.
+omen PongEvent
+  BallHitWall(orquium::EntityId)
+  BallHitPaddle(orquium::EntityId, int)
+  PointScored(int)
+  EntitySpawned(orquium::EntityId)
+  EntityDespawned(orquium::EntityId)
+
+-- Explicit Pong scene rune.
+rune PongScene
+  registry: orquium::EntityRegistry
+  positions: orquium::Pool<PongPosition>
+  velocities: orquium::Pool<PongVelocity>
+  colliders: orquium::Pool<PongCollider>
+  paddles: orquium::Pool<PongPaddle>
+  balls: orquium::Pool<PongBall>
+  commands: orquium::Queue<PongCommand>
+  events: orquium::EventLog<PongEvent>
+  draw_list: orquium::DrawList
+  rng: orquium::Rng
+  diagnostics: orquium::Diagnostics
+  score: PongScore
+  field_width: double
+  field_height: double
+  paddle_speed: double
+  ball_speed: double
+  paddle_half_width: double
+  paddle_half_height: double
+  ball_radius: double
+
+  constructor(seed_value: int64_t = int64_t::from(7))
+    @registry = orquium::EntityRegistry(1, 1000)
+    @positions = orquium::Pool<PongPosition>(1)
+    @velocities = orquium::Pool<PongVelocity>(1)
+    @colliders = orquium::Pool<PongCollider>(1)
+    @paddles = orquium::Pool<PongPaddle>(1)
+    @balls = orquium::Pool<PongBall>(1)
+    @commands = orquium::Queue<PongCommand>()
+    @events = orquium::EventLog<PongEvent>()
+    @draw_list = orquium::DrawList()
+    @rng = orquium::Rng(seed_value)
+    @diagnostics = orquium::Diagnostics()
+    @score = PongScore(0, 0)
+    @field_width = 640.0
+    @field_height = 360.0
+    @paddle_speed = 220.0
+    @ball_speed = 260.0
+    @paddle_half_width = 6.0
+    @paddle_half_height = 36.0
+    @ball_radius = 7.0
+
+-- Removes an entity from all component pools before invalidating its identity.
+despawn_pong_entity = ( mut scene: PongScene, entity: orquium::EntityId) -> bool
+  scene.positions.remove(entity)
+  scene.velocities.remove(entity)
+  scene.colliders.remove(entity)
+  scene.paddles.remove(entity)
+  scene.balls.remove(entity)
+  destroyed: bool = scene.registry.destroy(entity)
+  if destroyed
+    scene.events.emit(PongEvent::EntityDespawned(entity))
+  destroyed
+
+-- Spawns a paddle directly in the scene.
+spawn_pong_paddle = ( mut scene: PongScene, side: int, initial_y: double) -> orquium::EntityId?
+  entity_option = scene.registry.create()
+  if entity_option.is_none()
+    return none
+  entity: orquium::EntityId = entity_option.value()
+  mut x_position: double = scene.field_width - 24.0
+  if side == 0
+    x_position = 24.0
+  scene.positions.insert(entity, PongPosition(x_position, initial_y))
+  scene.velocities.insert(entity, PongVelocity(0.0, 0.0))
+  scene.colliders.insert(entity, PongCollider(scene.paddle_half_width, scene.paddle_half_height))
+  scene.paddles.insert(entity, PongPaddle(side))
+  scene.events.emit(PongEvent::EntitySpawned(entity))
+  entity
+
+-- Spawns a ball directly in the scene with explicit kinematics.
+spawn_pong_ball = ( mut scene: PongScene, x_position: double, y_position: double, velocity_x: double, velocity_y: double) -> orquium::EntityId?
+  entity_option = scene.registry.create()
+  if entity_option.is_none()
+    return none
+  entity: orquium::EntityId = entity_option.value()
+  scene.positions.insert(entity, PongPosition(x_position, y_position))
+  scene.velocities.insert(entity, PongVelocity(velocity_x, velocity_y))
+  scene.colliders.insert(entity, PongCollider(scene.ball_radius, scene.ball_radius))
+  scene.balls.insert(entity, PongBall(scene.ball_radius))
+  scene.events.emit(PongEvent::EntitySpawned(entity))
+  entity
+
+-- Builds a ready-to-run scene with two paddles and one ball. The initial ball
+-- direction comes from the scene's deterministic Rng.
+create_pong_scene = (seed_value: int64_t) -> PongScene
+  mut scene = PongScene(seed_value)
+  left_entity = spawn_pong_paddle( mut scene, 0, scene.field_height * 0.5)
+  right_entity = spawn_pong_paddle( mut scene, 1, scene.field_height * 0.5)
+  mut horizontal_sign: double = 1.0
+  if scene.rng.chance(0.5)
+    horizontal_sign = -1.0
+  vertical_variation: double = scene.rng.next_range_double(-0.45, 0.45)
+  spawn_pong_ball( mut scene, scene.field_width * 0.5, scene.field_height * 0.5, scene.ball_speed * horizontal_sign, scene.ball_speed * vertical_variation)
+  scene.events.publish()
+  scene
+
+-- Finds the entity carrying the ball marker.
+find_pong_ball = (scene: PongScene) -> orquium::EntityId?
+  mut slot: size_t = size_t::from(0)
+  mut found: orquium::EntityId? = none
+  while slot < scene.registry.slot_count()
+    entity_option = scene.registry.alive_at(slot)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      if found.is_none()
+        if scene.balls.contains(entity)
+          found = entity
+    slot = slot + size_t::from(1)
+  found
+
+-- Finds a paddle by side.
+find_pong_paddle = (scene: PongScene, side: int) -> orquium::EntityId?
+  mut slot: size_t = size_t::from(0)
+  mut found: orquium::EntityId? = none
+  while slot < scene.registry.slot_count()
+    entity_option = scene.registry.alive_at(slot)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      if found.is_none()
+        paddle_option = scene.paddles.get(entity)
+        if paddle_option.is_some()
+          paddle: PongPaddle = paddle_option.value()
+          if paddle.side == side
+            found = entity
+    slot = slot + size_t::from(1)
+  found
+
+-- Applies at most budget queued commands. Returns how many were processed.
+-- Commands referring to dead or foreign entities are counted as stale.
+apply_pong_commands = ( mut scene: PongScene, budget: int) -> int
+  mut processed: int = 0
+  while processed < budget
+    command_option = scene.commands.pop()
+    if command_option.is_none()
+      return processed
+    command: PongCommand = command_option.value()
+    mut command_was_valid: bool = true
+    match command
+      when SpawnBall
+        spawner = spawn_pong_ball( mut scene, scene.field_width * 0.5, scene.field_height * 0.5, scene.ball_speed, scene.rng.next_range_double(-0.4, 0.4))
+        command_was_valid = spawner.is_some()
+      when SpawnPaddle(side, initial_y)
+        spawner = spawn_pong_paddle( mut scene, side, initial_y)
+        command_was_valid = spawner.is_some()
+      when SetPaddleVelocity(entity, direction_value)
+        if scene.registry.is_alive(entity)
+          command_was_valid = scene.velocities.insert(entity, PongVelocity(0.0, direction_value * scene.paddle_speed))
+        else
+          command_was_valid = false
+      when Despawn(entity)
+        if scene.registry.is_alive(entity)
+          command_was_valid = despawn_pong_entity( mut scene, entity)
+        else
+          command_was_valid = false
+      when ResetBall
+        ball_entity = find_pong_ball(scene)
+        if ball_entity.is_some()
+          despawn_pong_entity( mut scene, ball_entity.value())
+        spawner = spawn_pong_ball( mut scene, scene.field_width * 0.5, scene.field_height * 0.5, scene.ball_speed, scene.rng.next_range_double(-0.4, 0.4))
+        command_was_valid = spawner.is_some()
+    if command_was_valid
+      scene.diagnostics.record_processed_commands(int64_t::from(1))
+    else
+      scene.diagnostics.record_stale_command()
+    processed = processed + 1
+  if processed > 0
+    scene.diagnostics.record_queue_length(scene.commands.length())
+  processed
+
+-- Applies scripted directions to the two paddles.
+pong_input_system = ( mut scene: PongScene, input_frame: PongInputFrame) -> void
+  left_entity = find_pong_paddle(scene, 0)
+  if left_entity.is_some()
+    scene.velocities.insert(left_entity.value(), PongVelocity(0.0, (input_frame.left_direction as double) * scene.paddle_speed))
+  right_entity = find_pong_paddle(scene, 1)
+  if right_entity.is_some()
+    scene.velocities.insert(right_entity.value(), PongVelocity(0.0, (input_frame.right_direction as double) * scene.paddle_speed))
+
+-- Moves entities, clamps paddles and bounces the ball off the top and bottom.
+pong_movement_system = ( mut scene: PongScene, delta_seconds: double) -> void
+  mut slot: size_t = size_t::from(0)
+  while slot < scene.registry.slot_count()
+    entity_option = scene.registry.alive_at(slot)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      position_option = scene.positions.get(entity)
+      velocity_option = scene.velocities.get(entity)
+      if position_option.is_some() and velocity_option.is_some()
+        position: PongPosition = position_option.value()
+        mut velocity: PongVelocity = velocity_option.value()
+        mut next_x: double = position.x + velocity.x * delta_seconds
+        mut next_y: double = position.y + velocity.y * delta_seconds
+        if scene.paddles.contains(entity)
+          half_height: double = scene.paddle_half_height
+          if next_y < half_height
+            next_y = half_height
+          if next_y > scene.field_height - half_height
+            next_y = scene.field_height - half_height
+        if scene.balls.contains(entity)
+          radius: double = scene.ball_radius
+          if next_y < radius
+            next_y = radius
+            velocity.y = -velocity.y
+            scene.events.emit(PongEvent::BallHitWall(entity))
+          if next_y > scene.field_height - radius
+            next_y = scene.field_height - radius
+            velocity.y = -velocity.y
+            scene.events.emit(PongEvent::BallHitWall(entity))
+          scene.velocities.insert(entity, velocity)
+        scene.positions.insert(entity, PongPosition(next_x, next_y))
+    slot = slot + size_t::from(1)
+
+-- Scores when the ball leaves the field and requests a fresh ball.
+pong_scoring_system = ( mut scene: PongScene) -> void
+  ball_option = find_pong_ball(scene)
+  if ball_option.is_some()
+    ball_entity: orquium::EntityId = ball_option.value()
+    position_option = scene.positions.get(ball_entity)
+    if position_option.is_some()
+      position: PongPosition = position_option.value()
+      if position.x < 0.0
+        scene.score.right = scene.score.right + 1
+        scene.events.emit(PongEvent::PointScored(1))
+        despawn_pong_entity( mut scene, ball_entity)
+        scene.commands.push(PongCommand::SpawnBall)
+      else if position.x > scene.field_width
+        scene.score.left = scene.score.left + 1
+        scene.events.emit(PongEvent::PointScored(0))
+        despawn_pong_entity( mut scene, ball_entity)
+        scene.commands.push(PongCommand::SpawnBall)
+
+-- Emits backend-neutral draw commands for the current scene state.
+pong_render_system = ( mut scene: PongScene) -> void
+  scene.draw_list.clear()
+  scene.draw_list.push_rectangle(orquium::Rectangle(0.0, 0.0, scene.field_width, scene.field_height), orquium::Color(0.04, 0.06, 0.12, 1.0), true, 0.0, 0.0, 0, 0.0)
+  scene.draw_list.push_line(orquium::Vector2(scene.field_width * 0.5, 0.0), orquium::Vector2(scene.field_width * 0.5, scene.field_height), orquium::Color(0.35, 0.4, 0.5, 0.5), 2.0, 0, 0.0)
+  mut slot: size_t = size_t::from(0)
+  while slot < scene.registry.slot_count()
+    entity_option = scene.registry.alive_at(slot)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      position_option = scene.positions.get(entity)
+      if position_option.is_some()
+        position: PongPosition = position_option.value()
+        if scene.paddles.contains(entity)
+          mut side: int = 0
+          paddle_option = scene.paddles.get(entity)
+          if paddle_option.is_some()
+            paddle: PongPaddle = paddle_option.value()
+            side = paddle.side
+          mut tint = orquium::Color(0.25, 0.9, 0.75, 1.0)
+          if side == 1
+            tint = orquium::Color(0.95, 0.45, 0.35, 1.0)
+          scene.draw_list.push_rectangle(orquium::Rectangle(position.x - scene.paddle_half_width, position.y - scene.paddle_half_height, scene.paddle_half_width * 2.0, scene.paddle_half_height * 2.0), tint, true, 2.0, 0.0, 0, 0.0, entity)
+        if scene.balls.contains(entity)
+          scene.draw_list.push_circle(orquium::Vector2(position.x, position.y), scene.ball_radius, orquium::Color(0.95, 0.95, 0.85, 1.0), true, 0.0, 0, 0.0, entity)
+    slot = slot + size_t::from(1)
+
+-- Publishes pending events so application code can inspect the frame.
+publish_pong_events = ( mut scene: PongScene) -> void
+  pending: size_t = scene.events.pending_count()
+  scene.events.publish()
+  scene.diagnostics.record_published_events(pending)
+
+-- One fixed step with explicit system order.
+step_pong_scene = ( mut scene: PongScene, input_frame: PongInputFrame, delta_seconds: double, command_budget: int) -> void
+  apply_pong_commands( mut scene, command_budget)
+  pong_input_system( mut scene, input_frame)
+  pong_movement_system( mut scene, delta_seconds)
+  pong_scoring_system( mut scene)
+  pong_render_system( mut scene)
+  publish_pong_events( mut scene)
+
+-- Validates pool/registry invariants and range constraints.
+validate_pong_scene = ( mut scene: PongScene) -> bool
+  mut valid: bool = scene.registry.is_bound()
+  mut slot: size_t = size_t::from(0)
+  while slot < scene.registry.slot_count()
+    entity_option = scene.registry.alive_at(slot)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      if not entity.belongs_to_world(1)
+        valid = false
+    slot = slot + size_t::from(1)
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < scene.positions.length()
+    entity_option = scene.positions.entity_at(dense_index)
+    if entity_option.is_some()
+      if not scene.registry.is_alive(entity_option.value())
+        valid = false
+    dense_index = dense_index + size_t::from(1)
+  dense_index = size_t::from(0)
+  while dense_index < scene.velocities.length()
+    entity_option = scene.velocities.entity_at(dense_index)
+    if entity_option.is_some()
+      if not scene.registry.is_alive(entity_option.value())
+        valid = false
+    dense_index = dense_index + size_t::from(1)
+  dense_index = size_t::from(0)
+  while dense_index < scene.colliders.length()
+    entity_option = scene.colliders.entity_at(dense_index)
+    if entity_option.is_some()
+      if not scene.registry.is_alive(entity_option.value())
+        valid = false
+    dense_index = dense_index + size_t::from(1)
+  dense_index = size_t::from(0)
+  while dense_index < scene.paddles.length()
+    entity_option = scene.paddles.entity_at(dense_index)
+    if entity_option.is_some()
+      if not scene.registry.is_alive(entity_option.value())
+        valid = false
+    dense_index = dense_index + size_t::from(1)
+  dense_index = size_t::from(0)
+  while dense_index < scene.balls.length()
+    entity_option = scene.balls.entity_at(dense_index)
+    if entity_option.is_some()
+      if not scene.registry.is_alive(entity_option.value())
+        valid = false
+    dense_index = dense_index + size_t::from(1)
+  if scene.score.left < 0 or scene.score.right < 0
+    valid = false
+  if scene.positions.length() != scene.registry.alive_count()
+    valid = false
+  if not valid
+    scene.diagnostics.record_validation_failure()
+  valid
+
+-- Projects current scene state into a compact snapshot.
+capture_pong_snapshot = (scene: PongScene) -> PongSnapshot
+  mut snapshot = PongSnapshot()
+  snapshot.left_score = scene.score.left
+  snapshot.right_score = scene.score.right
+  snapshot.alive_entity_count = scene.registry.alive_count()
+  snapshot.event_count = scene.events.visible_count()
+  snapshot.draw_command_count = scene.draw_list.length()
+  ball_option = find_pong_ball(scene)
+  if ball_option.is_some()
+    ball_entity: orquium::EntityId = ball_option.value()
+    position_option = scene.positions.get(ball_entity)
+    if position_option.is_some()
+      position: PongPosition = position_option.value()
+      snapshot.ball_x = position.x
+      snapshot.ball_y = position.y
+    velocity_option = scene.velocities.get(ball_entity)
+    if velocity_option.is_some()
+      velocity: PongVelocity = velocity_option.value()
+      snapshot.ball_velocity_x = velocity.x
+      snapshot.ball_velocity_y = velocity.y
+  left_option = find_pong_paddle(scene, 0)
+  if left_option.is_some()
+    position_option = scene.positions.get(left_option.value())
+    if position_option.is_some()
+      left_position: PongPosition = position_option.value()
+      snapshot.left_paddle_y = left_position.y
+  right_option = find_pong_paddle(scene, 1)
+  if right_option.is_some()
+    position_option = scene.positions.get(right_option.value())
+    if position_option.is_some()
+      right_position: PongPosition = position_option.value()
+      snapshot.right_paddle_y = right_position.y
+  snapshot
+
+-- Runs a deterministic replay with a scripted input pattern and returns the
+-- final snapshot. The same seed and step count always produces the same result.
+run_pong_replay = (seed_value: int64_t, step_count: int) -> PongSnapshot
+  mut scene = create_pong_scene(seed_value)
+  mut step_index: int = 0
+  while step_index < step_count
+    mut left_direction: int = 1
+    if(step_index % 30) >= 15
+      left_direction = -1
+    mut right_direction: int = -1
+    if(step_index % 24) < 12
+      right_direction = 1
+    input_frame = PongInputFrame(left_direction, right_direction)
+    step_pong_scene( mut scene, input_frame, 1.0 / 60.0, 8)
+    step_index = step_index + 1
+  capture_pong_snapshot(scene)

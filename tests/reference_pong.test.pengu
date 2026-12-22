@@ -1,0 +1,55 @@
+-- F3 pure Pong reference: deterministic replay, score progression and
+-- render/event outputs without any backend.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+invoke "../examples/pong/pong_scene" as pong
+
+test_replay_is_deterministic = -> void
+  first = pong::run_pong_replay(int64_t::from(123), 600)
+  second = pong::run_pong_replay(int64_t::from(123), 600)
+  test::equal(first.left_score, second.left_score, "replayed left score matches")
+  test::equal(first.right_score, second.right_score, "replayed right score matches")
+  test::equal(first.ball_x, second.ball_x, "replayed ball x matches")
+  test::equal(first.ball_y, second.ball_y, "replayed ball y matches")
+  test::equal(first.ball_velocity_x, second.ball_velocity_x, "replayed ball velocity x matches")
+  test::equal(first.ball_velocity_y, second.ball_velocity_y, "replayed ball velocity y matches")
+  test::equal(first.left_paddle_y, second.left_paddle_y, "replayed left paddle matches")
+  test::equal(first.right_paddle_y, second.right_paddle_y, "replayed right paddle matches")
+  test::equal(first.alive_entity_count, second.alive_entity_count, "replayed entity count matches")
+  test::equal(first.draw_command_count, second.draw_command_count, "replayed draw output matches")
+
+test_replay_progresses_match = -> void
+  snapshot = pong::run_pong_replay(int64_t::from(123), 600)
+  total_score: int = snapshot.left_score + snapshot.right_score
+  test::is_true(total_score > 0, "match scores at least one point")
+  test::is_true(snapshot.alive_entity_count >= size_t::from(3), "paddles and ball remain alive")
+  test::is_true(snapshot.draw_command_count >= size_t::from(4), "field and actors emit draw commands")
+  test::is_true(snapshot.ball_velocity_x != 0.0, "ball has active horizontal velocity")
+
+test_different_seeds_diverge_and_save_bounds = -> void
+  first = pong::run_pong_replay(int64_t::from(123), 180)
+  second = pong::run_pong_replay(int64_t::from(456), 180)
+  mut diverged: bool = false
+  if first.ball_x != second.ball_x or first.ball_y != second.ball_y
+    diverged = true
+  if first.ball_velocity_y != second.ball_velocity_y
+    diverged = true
+  test::is_true(diverged, "different seeds produce different trajectories")
+  test::is_true(first.ball_y >= 0.0 and first.ball_y <= 360.0, "ball remains inside vertical field bounds")
+
+test_snapshot_reflects_scene_queries = -> void
+  mut scene = pong::create_pong_scene(int64_t::from(55))
+  snapshot = pong::capture_pong_snapshot(scene)
+  test::equal(snapshot.alive_entity_count, size_t::from(3), "snapshot sees initial entities")
+  test::equal(snapshot.ball_x, 320.0, "ball starts at horizontal center")
+  test::equal(snapshot.ball_y, 180.0, "ball starts at vertical center")
+  test::equal(snapshot.left_paddle_y, 180.0, "left paddle starts centered")
+  test::equal(snapshot.right_paddle_y, 180.0, "right paddle starts centered")
+  test::is_true(pong::validate_pong_scene( mut scene), "initial reference scene validates")
+
+main = -> void
+  test_replay_is_deterministic()
+  test_replay_progresses_match()
+  test_different_seeds_diverge_and_save_bounds()
+  test_snapshot_reflects_scene_queries()

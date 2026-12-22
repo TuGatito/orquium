@@ -9,6 +9,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- F3 deterministic `Rng` with Park-Miller reference behavior, serializable state, ranges, chance, forks and explicit reseeding.
+- F3 app-held `Diagnostics` counters for stale/processed commands, discarded fixed time, step-budget hits, queue high-water marks, asset errors, validation failures, transitions and published events.
+- F3 pure reference examples: headless Pong scene with queued commands, events, systems, validator and deterministic replay; application screen state machine with Loading/Menu/Play/Pause/Editor, reset-on-transition clock and queued intents; CRUD save model with validation, versioned JSON encoding/decoding and version-1 migration.
+- F3 guides `docs/SCENES.md`, `docs/SAVE.md` and `docs/DIAGNOSTICS.md`.
+- F3 tests for RNG, diagnostics, scene invariants, reference Pong replay, application modes and save migration, plus `benchmarks/scene_loop.pengu` results.
 - F2 neutral frame contracts: deterministic `FixedClock`, 2D/3D math values and cameras, `InputSnapshot`/`InputMap`/`InputGate`, neutral `UiClaims`, typed generational asset handles and `AssetTable`, ordered `DrawList`/`DrawCommand`, `AudioFrame`/`AudioCommand`, and `FrameOutput`/host requests/capabilities/diagnostics.
 - F2 2D draw command catalog, declared 3D command contract, explicit stable ordering by layer/depth/entity/sequence, UI click-through prevention, pointer drag suppression, cross-frame input edge latching and deferred asset release lifecycle.
 - F2 tests for math, fixed clock, input snapshots, actions, input gating and UI claims, draw/audio contracts, asset lifecycle and frame ordering; internal headless frame test support under `tests/support/`.

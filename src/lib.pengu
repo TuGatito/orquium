@@ -24,6 +24,8 @@ invoke "./assets" as assets
 invoke "./draw" as draw
 invoke "./audio" as audio
 invoke "./frame" as frame
+invoke "./rng" as rng
+invoke "./diagnostics" as diagnostics
 
 -- Returns the library version from the package manifest convention.
 identity = -> string

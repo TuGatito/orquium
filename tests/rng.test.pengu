@@ -1,0 +1,78 @@
+-- F3 deterministic RNG: reference vector, serialization, ranges, forks and
+-- independence from global state.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+
+test_reference_vector_and_serialization = -> void
+  mut generator = orquium::Rng(int64_t::from(1))
+  test::equal(generator.next_raw(), int64_t::from(48271), "first reference raw value")
+  test::equal(generator.next_raw(), int64_t::from(182605794), "second reference raw value")
+  test::equal(generator.next_raw(), int64_t::from(1291394886), "third reference raw value")
+  test::equal(generator.next_raw(), int64_t::from(1914720637), "fourth reference raw value")
+  test::equal(generator.next_raw(), int64_t::from(2078669041), "fifth reference raw value")
+  saved_state: int64_t = generator.state()
+  first_after_state = generator.next_raw()
+  mut restored = orquium::Rng(int64_t::from(999))
+  restored.restore(saved_state)
+  test::equal(restored.state(), saved_state, "state restored exactly")
+  test::equal(restored.next_raw(), first_after_state, "restored stream resumes identically")
+
+  mut unit_generator = orquium::Rng(int64_t::from(1))
+  first_unit: double = unit_generator.next_unit()
+  expected_unit: double = 48271.0 / 2147483647.0
+  mut difference: double = first_unit - expected_unit
+  if difference < 0.0
+    difference = -difference
+  test::is_true(difference < 0.0000000001, "unit value matches reference ratio")
+
+  mut zero_seed = orquium::Rng(int64_t::from(0))
+  mut one_seed = orquium::Rng(int64_t::from(1))
+  test::equal(zero_seed.next_raw(), one_seed.next_raw(), "zero seed normalizes like one")
+  mut negative_seed = orquium::Rng(int64_t::from(-1))
+  test::is_true(negative_seed.state() > int64_t::from(0), "negative seed normalized to positive state")
+  negative_seed.reseed(int64_t::from(1))
+  test::equal(negative_seed.state(), int64_t::from(1), "reseed resets state")
+
+test_ranges_chance_and_forks = -> void
+  mut generator = orquium::Rng(int64_t::from(12345))
+  mut minimum_seen: int = 100
+  mut maximum_seen: int = -100
+  for index in 0..<500
+    value: int = generator.next_range_int(-3, 7)
+    test::is_true(value >= -3 and value <= 7, "range int stays within bounds")
+    if value < minimum_seen
+      minimum_seen = value
+    if value > maximum_seen
+      maximum_seen = value
+    unit: double = generator.next_unit()
+    test::is_true(unit >= 0.0 and unit < 1.0, "unit stays in [0, 1)")
+    ranged: double = generator.next_range_double(2.0, 5.0)
+    test::is_true(ranged >= 2.0 and ranged < 5.0, "range double stays in bounds")
+  test::is_true(minimum_seen < maximum_seen, "range int produces variation")
+  test::is_false(generator.chance(0.0), "zero probability never succeeds")
+  test::is_true(generator.chance(1.0), "one probability always succeeds")
+  test::equal(generator.next_range_int(4, 4), 4, "degenerate range returns endpoint")
+
+  mut parent_generator = orquium::Rng(int64_t::from(777))
+  state_before: int64_t = parent_generator.state()
+  mut left_child = parent_generator.fork_stream(1)
+  mut right_child = parent_generator.fork_stream(2)
+  test::equal(parent_generator.state(), state_before, "fork does not advance parent")
+  left_value = left_child.next_raw()
+  right_value = right_child.next_raw()
+  test::is_true(left_value != right_value, "different salts produce independent streams")
+  mut second_left_child = parent_generator.fork_stream(1)
+  test::equal(second_left_child.next_raw(), left_value, "same salt is reproducible")
+
+  mut replay_a = orquium::Rng(int64_t::from(42))
+  mut replay_b = orquium::Rng(int64_t::from(42))
+  mut diverged: bool = false
+  for index in 0..<100
+    if replay_a.next_raw() != replay_b.next_raw()
+      diverged = true
+  test::is_false(diverged, "equal seeds replay identically")
+
+main = -> void
+  test_reference_vector_and_serialization()
+  test_ranges_chance_and_forks()

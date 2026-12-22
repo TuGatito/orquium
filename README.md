@@ -10,13 +10,15 @@ as raylib can execute without leaking into gameplay code.
 
 ## Status
 
-F2 is implemented. The pure core provides production entity identities, a
-generational registry, typed sparse-set component pools, a FIFO command queue
-and event log, plus deterministic fixed-step timing, 2D/3D math, neutral input
-snapshots and action maps, UI input claims and gating, generational asset
-handles, ordered draw/audio command contracts and frame output. Backends, UI
-library integration and 3D execution arrive in later phases. See
-`CHANGELOG.md`.
+F3 is implemented. The pure core provides entity identity, a generational
+registry, typed sparse-set component pools, command queues and event logs,
+deterministic seeded randomness, app-held diagnostics, deterministic
+fixed-step timing, 2D/3D math, neutral input snapshots and action maps, UI
+input claims and gating, generational asset handles, ordered draw/audio
+command contracts and frame output. Reference scenes, Pong replay, an
+application screen state machine and versioned CRUD/save migration live in
+`examples/`. Backends, UI library integration and 3D execution arrive in later
+phases. See `CHANGELOG.md`.
 
 ## Principles
 
@@ -77,7 +79,10 @@ src/assets.pengu      Typed handles and AssetTable
 src/draw.pengu        DrawList, DrawCommand and payloads
 src/audio.pengu       AudioFrame, AudioCommand and payloads
 src/frame.pengu       FrameOutput, HostRequest, HostCapabilities, diagnostics
+src/rng.pengu         Deterministic seeded Rng
+src/diagnostics.pengu App-held diagnostic counters
 src/limits.pengu      Internal tuning constants
+examples/             Pure reference scenes, application and CRUD/save model
 tests/                Production unit, conformance, adversarial and integration tests
 tests/support/        Internal test-host helpers
 tests/spikes/         F0 viability programs kept as regression evidence
@@ -153,6 +158,7 @@ pengu run benchmarks/storage_pool.pengu
 pengu run benchmarks/entity_registry.pengu
 pengu run benchmarks/flow.pengu
 pengu run benchmarks/frame_primitives.pengu
+pengu run benchmarks/scene_loop.pengu
 ```
 
 ## Documentation
@@ -164,6 +170,8 @@ pengu run benchmarks/frame_primitives.pengu
 - [Input](docs/INPUT.md), [UI arbitration](docs/UI_ARBITRATION.md),
   [render](docs/RENDER_CONTRACT.md), [assets](docs/ASSETS.md) and
   [audio](docs/AUDIO.md) — neutral contract guides.
+- [Scenes](docs/SCENES.md), [save](docs/SAVE.md) and
+  [diagnostics](docs/DIAGNOSTICS.md) — F3 patterns and reference models.
 - [Language notes](docs/LANGUAGE_NOTES.md) — verified compiler behavior and
   workarounds that shape the design.
 - [Architecture decisions](docs/ADR/README.md) — package organization and text
@@ -171,7 +179,7 @@ pengu run benchmarks/frame_primitives.pengu
 - [Test matrix](docs/TEST_MATRIX.md) — required coverage and verification
   commands.
 - [Benchmarks](benchmarks/README.md) — measurement rules and reporting format.
-- [Benchmark results](benchmarks/RESULTS.md) — F1 and F2 environment and
+- [Benchmark results](benchmarks/RESULTS.md) — F1, F2 and F3 environment and
   recorded measurements.
 
 ## License

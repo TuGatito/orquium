@@ -1,0 +1,259 @@
+-- Pure reference application state machine.
+--
+-- The application owns every screen explicitly. Screen is a unit omen used
+-- for readable API queries, while the stored screen code keeps the rune
+-- default-constructible. Pausing keeps the PlaySession intact, transitions
+-- stop remaining fixed steps and apply at a frame boundary, and every
+-- transition resets the fixed clock.
+
+realm orquium_application
+
+invoke "../../src/lib" as orquium
+
+-- High-level screens of the example application.
+omen Screen
+  Loading
+  Menu
+  Play
+  Pause
+  Editor
+
+-- Persistent play session retained across pause/resume.
+rune PlaySession
+  ticks: int64_t
+  score: int
+  paddle_position: double
+
+  constructor()
+    @ticks = int64_t::from(0)
+    @score = 0
+    @paddle_position = 0.0
+
+-- UI/application intents processed at the frame boundary.
+omen AppIntent
+  CompleteLoading
+  StartGame
+  PauseGame
+  ResumeGame
+  OpenEditor
+  ReturnToMenu
+  RecordScore(int)
+  Quit
+
+-- Diagnostics returned from one application frame.
+rune AppFrameReport
+  screen_name: string
+  fixed_steps_run: int
+  play_ticks: int64_t
+  clock_completed_steps: int64_t
+  total_transitions: int64_t
+  quit_requested: bool
+
+  constructor()
+    @screen_name = "loading"
+    @fixed_steps_run = 0
+    @play_ticks = int64_t::from(0)
+    @clock_completed_steps = int64_t::from(0)
+    @total_transitions = int64_t::from(0)
+    @quit_requested = false
+
+-- Explicit application rune holding persistent data and an optional retained
+-- play session. Screen codes avoid storing an omen field directly.
+rune Application
+  private screen_code: int
+  private pending_transition: bool
+  private pending_screen_code: int
+  private session: PlaySession
+  private clock: orquium::FixedClock
+  private intents: orquium::Queue<AppIntent>
+  diagnostics: orquium::Diagnostics
+  launch_count: int
+  total_frames: int64_t
+  total_fixed_steps: int64_t
+  best_score: int
+  pause_after_ticks: int64_t
+  quit_requested: bool
+
+  constructor()
+    @screen_code = 0
+    @pending_transition = false
+    @pending_screen_code = 0
+    @session = PlaySession()
+    @clock = orquium::FixedClock()
+    @intents = orquium::Queue<AppIntent>()
+    @diagnostics = orquium::Diagnostics()
+    @launch_count = 1
+    @total_frames = int64_t::from(0)
+    @total_fixed_steps = int64_t::from(0)
+    @best_score = 0
+    @pause_after_ticks = int64_t::from(0)
+    @quit_requested = false
+
+-- Creates an application starting on the Loading screen.
+create_application = -> Application
+  Application()
+
+-- Maps a stored screen code to the public Screen omen.
+screen_of = (application: Application) -> Screen
+  mut result: Screen = Screen::Loading
+  if application.screen_code == 1
+    result = Screen::Menu
+  else if application.screen_code == 2
+    result = Screen::Play
+  else if application.screen_code == 3
+    result = Screen::Pause
+  else if application.screen_code == 4
+    result = Screen::Editor
+  result
+
+-- Human-readable screen name for tests and adapters.
+screen_name_of = (application: Application) -> string
+  current = screen_of(application)
+  match current
+    when Loading
+      "loading"
+    when Menu
+      "menu"
+    when Play
+      "play"
+    when Pause
+      "pause"
+    when Editor
+      "editor"
+
+application_is_loading = (application: Application) -> bool
+  application.screen_code == 0
+
+application_is_menu = (application: Application) -> bool
+  application.screen_code == 1
+
+application_is_play = (application: Application) -> bool
+  application.screen_code == 2
+
+application_is_pause = (application: Application) -> bool
+  application.screen_code == 3
+
+application_is_editor = (application: Application) -> bool
+  application.screen_code == 4
+
+play_ticks_of = (application: Application) -> int64_t
+  application.session.ticks
+
+play_score_of = (application: Application) -> int
+  application.session.score
+
+play_paddle_position_of = (application: Application) -> double
+  application.session.paddle_position
+
+-- Queues an intent for the next frame-start boundary.
+enqueue_intent = ( mut application: Application, intent: AppIntent) -> void
+  application.intents.push(intent)
+  application.diagnostics.record_queue_length(application.intents.length())
+
+-- Queues a screen transition request. Requests are applied only at a frame
+-- boundary, never in the middle of a fixed-step batch.
+request_screen_transition = ( mut application: Application, requested_code: int) -> void
+  if requested_code < 0 or requested_code > 4
+    return
+  application.pending_transition = true
+  application.pending_screen_code = requested_code
+
+-- Applies the pending transition at a boundary and resets the fixed clock so
+-- no accumulated remainder leaks into the next screen.
+apply_pending_transition = ( mut application: Application) -> void
+  if not application.pending_transition
+    return
+  application.pending_transition = false
+  if application.screen_code == application.pending_screen_code
+    return
+  application.screen_code = application.pending_screen_code
+  application.diagnostics.record_transition()
+  application.clock.reset()
+
+-- Handles queued intents at the frame start. Transition intents are resolved
+-- at this boundary, then pending transitions are applied immediately.
+apply_app_intents = ( mut application: Application, budget: int) -> int
+  mut processed: int = 0
+  while processed < budget
+    intent_option = application.intents.pop()
+    if intent_option.is_none()
+      return processed
+    intent: AppIntent = intent_option.value()
+    match intent
+      when CompleteLoading
+        if application.screen_code == 0
+          request_screen_transition( mut application, 1)
+      when StartGame
+        if application.screen_code == 1 or application.screen_code == 4
+          application.session = PlaySession()
+          request_screen_transition( mut application, 2)
+      when PauseGame
+        if application.screen_code == 2
+          request_screen_transition( mut application, 3)
+      when ResumeGame
+        if application.screen_code == 3
+          request_screen_transition( mut application, 2)
+      when OpenEditor
+        if application.screen_code != 0
+          request_screen_transition( mut application, 4)
+      when ReturnToMenu
+        if application.screen_code != 0
+          request_screen_transition( mut application, 1)
+      when RecordScore(value)
+        if value > application.best_score
+          application.best_score = value
+      when Quit
+        application.quit_requested = true
+    processed = processed + 1
+  apply_pending_transition( mut application)
+  processed
+
+-- Runs one simulated play fixed step. Reaching pause_after_ticks requests a
+-- Pause transition so the frame loop stops before remaining steps execute.
+simulate_play_fixed_step = ( mut application: Application, input_direction: int) -> void
+  application.session.ticks = application.session.ticks + int64_t::from(1)
+  mut combined: double = application.session.paddle_position + (input_direction as double) * 0.1
+  if combined < -1.0
+    combined = -1.0
+  if combined > 1.0
+    combined = 1.0
+  application.session.paddle_position = combined
+  application.total_fixed_steps = application.total_fixed_steps + int64_t::from(1)
+  if application.pause_after_ticks > int64_t::from(0)
+    if application.session.ticks >= application.pause_after_ticks
+      request_screen_transition( mut application, 3)
+
+-- Runs one host frame: pending intents and transitions at frame start, then
+-- bounded fixed steps while on Play. A transition requested during a step ends
+-- the loop, applies at the boundary and resets the clock. Non-Play screens do
+-- not advance simulation or accumulate clock time.
+run_application_frame = ( mut application: Application, delta_seconds: double, input_direction: int) -> AppFrameReport
+  application.total_frames = application.total_frames + int64_t::from(1)
+  apply_app_intents( mut application, 16)
+  apply_pending_transition( mut application)
+  mut steps_run: int = 0
+  if application.screen_code == 2
+    timing = application.clock.begin_frame(delta_seconds)
+    application.diagnostics.record_frame_timing(timing, application.clock.maximum_steps())
+    mut continue_loop: bool = true
+    while continue_loop
+      if application.screen_code != 2 or application.pending_transition
+        continue_loop = false
+      else
+        step_option = application.clock.next_step()
+        if step_option.is_none()
+          continue_loop = false
+        else
+          simulate_play_fixed_step( mut application, input_direction)
+          steps_run = steps_run + 1
+          if application.pending_transition
+            continue_loop = false
+    apply_pending_transition( mut application)
+  mut report = AppFrameReport()
+  report.screen_name = screen_name_of(application)
+  report.fixed_steps_run = steps_run
+  report.play_ticks = application.session.ticks
+  report.clock_completed_steps = application.clock.completed_steps()
+  report.total_transitions = application.diagnostics.transitions()
+  report.quit_requested = application.quit_requested
+  report

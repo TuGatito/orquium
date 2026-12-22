@@ -244,6 +244,22 @@ Results are recorded in `benchmarks/RESULTS.md` under
 input-gate begin/latch/fixed-step work, draw-list append and stable sort, and
 asset lifecycle cycles.
 
+## 3d. F3 production tests (current)
+
+| Area | Test program | Coverage |
+|---|---|---|
+| RNG | `tests/rng.test.pengu` | Park-Miller reference vector, state/restore, zero/negative seeds, ranges, chance, forks, replay independence |
+| Diagnostics | `tests/diagnostics.test.pengu` | Every counter, non-negative discarded time, queue high water, frame budget hit, reset |
+| Scene invariants | `tests/scene_invariants.test.pengu` | Command budgets, stale identities, centralized despawn, slot reuse generation, validator corruption detection, system order/events/draw |
+| Pong reference | `tests/reference_pong.test.pengu` | Deterministic replay snapshots, score/ball progression, seed divergence and bounds, snapshot queries |
+| Application modes | `tests/app_modes.test.pengu` | Loading/Menu/Play/Pause/Editor, pause retaining play state, automatic pause stopping remaining steps, clock reset, intents, quit and persistent state |
+| Save and CRUD | `tests/save_migration.test.pengu` | CRUD, validation, version-2 round trip, version-1 migration defaults, re-save, malformed/future/duplicate/invalid saves |
+
+F3 benchmarks: `benchmarks/scene_loop.pengu` records large lifecycle spawn,
+Pong fixed steps/extraction, queued command application and event publication.
+Results are under `F3 — Scene, replay and save baseline` in
+`benchmarks/RESULTS.md`.
+
 ## 4. Required commands at each phase gate
 
 ```sh

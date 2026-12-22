@@ -1,0 +1,99 @@
+-- F3 scene patterns: command budgets, stale identities, centralized despawn,
+-- validator detection and queue/event diagnostics.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+invoke "../examples/pong/pong_scene" as pong
+
+test_scene_lifecycle_and_stale_commands = -> void
+  mut scene = pong::create_pong_scene(int64_t::from(7))
+  test::is_true(pong::validate_pong_scene( mut scene), "fresh scene is valid")
+  test::equal(scene.registry.alive_count(), size_t::from(3), "two paddles and one ball")
+  test::is_true(scene.events.visible_count() > size_t::from(0), "initial spawn events published")
+  test::equal(scene.events.pending_count(), size_t::from(0), "no pending events after publish")
+
+  left_option = pong::find_pong_paddle(scene, 0)
+  test::is_some(left_option, "left paddle exists")
+  if left_option.is_none()
+    return
+  left_id: orquium::EntityId = left_option.value()
+  test::equal(scene.velocities.length(), size_t::from(3), "all entities have velocities")
+
+  scene.commands.push(pong::PongCommand::SpawnBall)
+  scene.commands.push(pong::PongCommand::SpawnPaddle(1, 80.0))
+  scene.commands.push(pong::PongCommand::Despawn(left_id))
+  test::equal(scene.commands.length(), size_t::from(3), "three commands queued")
+  processed_first = pong::apply_pong_commands( mut scene, 2)
+  test::equal(processed_first, 2, "budget limits processed commands")
+  test::equal(scene.commands.length(), size_t::from(1), "one command remains")
+  test::equal(scene.diagnostics.processed_commands(), int64_t::from(2), "processed count recorded")
+  test::equal(scene.diagnostics.queue_high_water(), int64_t::from(1), "queue high water recorded after drain")
+  processed_second = pong::apply_pong_commands( mut scene, 4)
+  test::equal(processed_second, 1, "remaining command processed")
+  test::is_false(scene.registry.is_alive(left_id), "despawned paddle is dead")
+  test::is_false(scene.positions.contains(left_id), "centralized despawn removed position")
+  test::is_false(scene.velocities.contains(left_id), "centralized despawn removed velocity")
+  test::is_false(scene.paddles.contains(left_id), "centralized despawn removed paddle marker")
+  test::is_true(pong::validate_pong_scene( mut scene), "valid after despawn")
+
+  scene.commands.push(pong::PongCommand::SetPaddleVelocity(left_id, 1.0))
+  stale_processed = pong::apply_pong_commands( mut scene, 1)
+  test::equal(stale_processed, 1, "stale command still consumes budget")
+  test::equal(scene.diagnostics.stale_commands(), int64_t::from(1), "stale command counted")
+  test::equal(scene.diagnostics.processed_commands(), int64_t::from(3), "stale command not counted processed")
+  test::is_true(pong::validate_pong_scene( mut scene), "stale command does not resurrect entity")
+
+  replacement_option = scene.registry.create()
+  test::is_some(replacement_option, "slot can be reused")
+  if replacement_option.is_some()
+    replacement: orquium::EntityId = replacement_option.value()
+    test::equal(replacement.index(), left_id.index(), "reused slot keeps same index")
+    test::is_true(replacement.generation() > left_id.generation(), "reused slot increments generation")
+    test::is_false(scene.registry.is_alive(left_id), "old identity remains dead after reuse")
+
+test_direct_despawn_and_validator_failure = -> void
+  mut scene = pong::create_pong_scene(int64_t::from(9))
+  ball_option = pong::find_pong_ball(scene)
+  test::is_some(ball_option, "ball exists")
+  if ball_option.is_none()
+    return
+  ball_id: orquium::EntityId = ball_option.value()
+  removed: bool = pong::despawn_pong_entity( mut scene, ball_id)
+  test::is_true(removed, "despawn helper destroys entity")
+  test::is_false(scene.positions.contains(ball_id), "position removed directly")
+  test::is_false(scene.colliders.contains(ball_id), "collider removed directly")
+  test::is_false(scene.balls.contains(ball_id), "ball marker removed directly")
+  test::is_true(pong::validate_pong_scene( mut scene), "scene valid after direct despawn")
+  test::is_false(pong::despawn_pong_entity( mut scene, ball_id), "despawning dead identity fails")
+
+  left_option = pong::find_pong_paddle(scene, 0)
+  if left_option.is_none()
+    return
+  left_id: orquium::EntityId = left_option.value()
+  scene.registry.destroy(left_id)
+  test::is_false(pong::validate_pong_scene( mut scene), "validator catches stale pool entries")
+  test::equal(scene.diagnostics.validation_failures(), int64_t::from(1), "validator failure recorded")
+
+test_step_events_and_draw_extraction = -> void
+  mut scene = pong::create_pong_scene(int64_t::from(21))
+  input_frame = pong::PongInputFrame(1, -1)
+  pong::step_pong_scene( mut scene, input_frame, 1.0 / 60.0, 8)
+  test::equal(scene.events.pending_count(), size_t::from(0), "step publishes pending events")
+  test::is_true(scene.draw_list.length() > size_t::from(0), "render system fills draw list")
+  test::is_true(scene.diagnostics.published_events() >= int64_t::from(0), "published event diagnostic available")
+  test::is_true(pong::validate_pong_scene( mut scene), "scene valid after simulated step")
+  left_option = pong::find_pong_paddle(scene, 0)
+  right_option = pong::find_pong_paddle(scene, 1)
+  if left_option.is_some() and right_option.is_some()
+    left_position_option = scene.positions.get(left_option.value())
+    right_position_option = scene.positions.get(right_option.value())
+    if left_position_option.is_some() and right_position_option.is_some()
+      left_position: pong::PongPosition = left_position_option.value()
+      right_position: pong::PongPosition = right_position_option.value()
+      test::is_true(left_position.y > 180.0, "left paddle moved down")
+      test::is_true(right_position.y < 180.0, "right paddle moved up")
+
+main = -> void
+  test_scene_lifecycle_and_stale_commands()
+  test_direct_despawn_and_validator_failure()
+  test_step_events_and_draw_extraction()
