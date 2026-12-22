@@ -1,0 +1,139 @@
+-- Pure conversions and preflight inspection for the raylib renderer.
+--
+-- Colors in Orquium are linear RGBA components; raylib expects display-referred
+-- sRGB bytes, so conversion applies the standard sRGB transfer function and
+-- rounds to the nearest byte. Vectors, rectangles and cameras convert by value
+-- with single-precision raylib scalars.
+
+realm orquium_raylib
+
+invoke "orquium/src/lib" as orquium
+invoke "raylib/native/raylib.d" as raylib_raw
+invoke "std/math"
+
+linear_to_display_channel = (value: double) -> double
+  clamped = math::clamp(value, 0.0, 1.0)
+  if clamped <= 0.0031308
+    return clamped * 12.92
+  1.055 * math::pow(clamped, 1.0 / 2.4) - 0.055
+
+-- Number of display-referred bytes for one linear channel value (0..255).
+color_channel_value = (value: double) -> int
+  display_value = linear_to_display_channel(value)
+  int::try_from(math::round(display_value * 255.0)).value_or(0)
+
+color_channel_byte = (value: double) -> uint8_t
+  uint8_t::try_from(color_channel_value(value)).value()
+
+-- Converts a neutral linear RGBA color to a display-referred raylib color.
+raylib_color = (color: orquium::Color) -> raylib_raw::Color
+  clamped = color.clamped()
+  raylib_raw::Color(color_channel_byte(clamped.red), color_channel_byte(clamped.green), color_channel_byte(clamped.blue), color_channel_byte(clamped.alpha))
+
+raylib_vector2 = (vector: orquium::Vector2) -> raylib_raw::Vector2
+  raylib_raw::Vector2(float::from(vector.x), float::from(vector.y))
+
+raylib_vector3 = (vector: orquium::Vector3) -> raylib_raw::Vector3
+  raylib_raw::Vector3(float::from(vector.x), float::from(vector.y), float::from(vector.z))
+
+raylib_rectangle = (rectangle: orquium::Rectangle) -> raylib_raw::Rectangle
+  raylib_raw::Rectangle(float::from(rectangle.x), float::from(rectangle.y), float::from(rectangle.width), float::from(rectangle.height))
+
+raylib_camera2d = (camera: orquium::Camera2D) -> raylib_raw::Camera2D
+  raylib_raw::Camera2D(raylib_vector2(camera.offset), raylib_vector2(camera.target), float::from(camera.rotation_radians), float::from(camera.zoom))
+
+-- Converts a pixel corner radius to raylib's normalized 0..1 roundness.
+raylib_roundness = (rectangle: orquium::Rectangle, corner_radius: double) -> double
+  if corner_radius <= 0.0
+    return 0.0
+  shortest_side = math::min(rectangle.width, rectangle.height)
+  if shortest_side <= 0.0
+    return 0.0
+  math::clamp(corner_radius / shortest_side, 0.0, 1.0)
+
+-- Preflight report for a DrawList against an AssetTable. The same rules are
+-- used by the renderer when it skips commands, so headless tests can verify
+-- that no invalid handle would be dereferenced.
+rune DrawInspection
+  supported_draw_commands: int
+  skipped_asset_commands: int
+  unsupported_3d_commands: int
+  malformed_commands: int
+
+  constructor()
+    @supported_draw_commands = 0
+    @skipped_asset_commands = 0
+    @unsupported_3d_commands = 0
+    @malformed_commands = 0
+
+enchanting DrawInspection
+  mut record_supported = -> void
+    @supported_draw_commands = @supported_draw_commands + 1
+
+  mut record_skipped_asset = -> void
+    @skipped_asset_commands = @skipped_asset_commands + 1
+
+  mut record_unsupported_3d = -> void
+    @unsupported_3d_commands = @unsupported_3d_commands + 1
+
+  mut record_malformed = -> void
+    @malformed_commands = @malformed_commands + 1
+
+-- Classifies every command in a DrawList. 2D commands whose handles are ready
+-- are supported; text with handle code 0 uses the host default font. Missing
+-- or stale sprite/font/render-target handles are skipped. 3D commands are
+-- counted as unsupported in F4 and are not executed.
+inspect_draw_list = (draw_list: orquium::DrawList, assets: orquium::AssetTable) -> DrawInspection
+  mut inspection = DrawInspection()
+  mut index: size_t = 0
+  while index < draw_list.length()
+    command_option = draw_list.command_at(index)
+    if command_option.is_none()
+      inspection.record_malformed()
+    else
+      command: orquium::DrawCommand = command_option.value()
+      sprite_option = command.as_sprite()
+      rectangle_option = command.as_rectangle()
+      circle_option = command.as_circle()
+      line_option = command.as_line()
+      text_option = command.as_text()
+      view2d_option = command.as_view_2d()
+      scissor_option = command.as_scissor()
+      render_target_option = command.as_render_target()
+      clear_option = command.as_clear()
+      blend_option = command.as_blend_mode()
+      view3d_option = command.as_view_3d()
+      mesh_option = command.as_mesh()
+      instanced_option = command.as_instanced_mesh()
+      directional_option = command.as_directional_light()
+      point_option = command.as_point_light()
+      spot_option = command.as_spot_light()
+
+      if sprite_option.is_some()
+        sprite: orquium::SpriteDrawCommand = sprite_option.value()
+        if assets.is_ready(sprite.texture.code())
+          inspection.record_supported()
+        else
+          inspection.record_skipped_asset()
+      else if rectangle_option.is_some() or circle_option.is_some() or line_option.is_some() or view2d_option.is_some() or scissor_option.is_some() or clear_option.is_some() or blend_option.is_some() or command.is_end_view() or command.is_clear_scissor()
+        inspection.record_supported()
+      else if text_option.is_some()
+        text_command: orquium::TextDrawCommand = text_option.value()
+        if text_command.font.code() == int64_t::from(0) or assets.is_ready(text_command.font.code())
+          inspection.record_supported()
+        else
+          inspection.record_skipped_asset()
+      else if render_target_option.is_some()
+        render_target_command: orquium::RenderTargetDrawCommand = render_target_option.value()
+        if assets.is_ready(render_target_command.target.code())
+          inspection.record_supported()
+        else
+          inspection.record_skipped_asset()
+      else if command.is_end_render_target()
+        inspection.record_supported()
+      else if view3d_option.is_some() or mesh_option.is_some() or instanced_option.is_some() or directional_option.is_some() or point_option.is_some() or spot_option.is_some() or command.is_clear_depth()
+        inspection.record_unsupported_3d()
+      else
+        inspection.record_malformed()
+    index = index + size_t::from(1)
+  inspection

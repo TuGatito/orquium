@@ -1,0 +1,84 @@
+-- Orquium Pong over raylib.
+--
+-- Run from the adapter package directory:
+--   pengu run examples/pong/main.pengu
+
+invoke "std/io"
+invoke "orquium/src/lib" as orquium
+invoke "orquium/examples/pong/pong_scene" as pong
+invoke "../../src/lib" as raylib_adapter
+invoke "raylib/src/penguray"
+
+texture_key = "examples/pong/assets/ball.png"
+sound_key = "examples/pong/assets/beep.wav"
+
+direction_from_input = (snapshot: orquium::InputSnapshot, negative_key: orquium::Key, positive_key: orquium::Key) -> int
+  mut direction: int = 0
+  if snapshot.is_key_down(negative_key)
+    direction = direction - 1
+  if snapshot.is_key_down(positive_key)
+    direction = direction + 1
+  direction
+
+run_pong_session_with = (window: penguray::Window, device: penguray::AudioDevice, maximum_frames: int) -> void
+  mut adapter_host = raylib_adapter::RaylibHost()
+  mut assets = orquium::AssetTable()
+  texture = assets.request_texture(texture_key).value()
+  sound = assets.request_sound(sound_key).value()
+  initial_requests = assets.take_requests()
+  initial_completions = raylib_adapter::process_asset_requests( mut adapter_host, window, device, initial_requests)
+  mut completion_index: size_t = size_t::from(0)
+  while completion_index < #initial_completions
+    raylib_adapter::apply_asset_completion( mut assets, initial_completions[completion_index])
+    completion_index = completion_index + size_t::from(1)
+
+  mut scene = pong::create_pong_scene(int64_t::from(7))
+  mut clock = orquium::FixedClock()
+  mut gate = orquium::InputGate()
+  mut claims = orquium::UiClaims()
+  mut frame_output = orquium::FrameOutput()
+  frame_output.capabilities = raylib_adapter::raylib_capabilities()
+  mut previous_score: int = 0
+  default_font = orquium::TextDrawCommand().font
+  mut quit_requested: bool = false
+  mut frame_counter: int = 0
+
+  while not raylib_adapter::window_should_close(window) and not quit_requested and(maximum_frames < 0 or frame_counter < maximum_frames)
+    frame_delta = raylib_adapter::raylib_frame_delta_seconds()
+    timing = clock.begin_frame(frame_delta)
+    raw_input = raylib_adapter::capture_raylib_input(window)
+    gate.begin_frame(raw_input, claims, false)
+    frame_output.clear_frame()
+
+    mut step_option = clock.next_step()
+    while step_option.is_some()
+      step: orquium::StepTiming = step_option.value()
+      step_input = gate.fixed_step_input(step.step_index)
+      left_direction = direction_from_input(step_input, orquium::key_w, orquium::key_s)
+      right_direction = direction_from_input(step_input, orquium::key_up, orquium::key_down)
+      pong::step_pong_scene( mut scene, pong::PongInputFrame(left_direction, right_direction), step.delta_seconds, 8)
+      step_option = clock.next_step()
+
+    scene.draw_list.push_sprite(texture, orquium::Rectangle(10.0, 10.0, 24.0, 24.0), none, orquium::Color(1.0, 1.0, 1.0, 1.0), 5, 0.0)
+    scene.draw_list.push_text(default_font, "Left: #{scene.score.left}  Right: #{scene.score.right}", orquium::Vector2(12.0, 338.0), 16.0, orquium::Color(0.85, 0.9, 0.95, 1.0), 5, 0.0)
+    frame_output.draw_commands = scene.draw_list
+
+    total_score = scene.score.left + scene.score.right
+    if total_score != previous_score
+      frame_output.audio_commands.play_sound(sound, 0.8, 1.0, 0.0, 1, false)
+      previous_score = total_score
+
+    raylib_adapter::execute_audio_frame( mut adapter_host, device, assets, frame_output.audio_commands, timing.frame_delta_seconds, mut frame_output.diagnostics)
+    raylib_adapter::render_frame( mut adapter_host, window, assets, frame_output.draw_commands, mut frame_output.diagnostics)
+    quit_requested = raylib_adapter::process_host_requests(window, frame_output.host_requests)
+    frame_counter = frame_counter + 1
+  io::println("Orquium Pong finished: #{scene.score.left}-#{scene.score.right}")
+
+run_pong_session = (maximum_frames: int) -> void
+  window = raylib_adapter::open_raylib_window(640, 360, "Orquium Pong (raylib)")
+  raylib_adapter::set_window_target_fps(window, 60)
+  device = raylib_adapter::open_raylib_audio_device()
+  run_pong_session_with(window, device, maximum_frames)
+
+main = -> void
+  run_pong_session(-1)

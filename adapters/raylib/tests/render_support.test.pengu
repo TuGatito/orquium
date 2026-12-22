@@ -1,0 +1,68 @@
+-- F4 adapter pure render support: linear-to-sRGB color conversion, geometry
+-- conversion, roundness normalization and DrawList preflight validation.
+
+invoke "std/test"
+invoke "std/math"
+invoke "orquium/src/lib" as orquium
+invoke "raylib/native/raylib.d" as raylib_raw
+invoke "../src/lib" as adapter
+
+test_color_conversion = -> void
+  test::equal(adapter::color_channel_value(0.0), 0, "black red")
+  test::equal(adapter::color_channel_value(1.0), 255, "white red")
+  test::equal(adapter::color_channel_value(2.0), 255, "channel clamped high")
+  test::equal(adapter::color_channel_value(-1.0), 0, "channel clamped low")
+  test::is_true(adapter::color_channel_value(0.5) >= 187 and adapter::color_channel_value(0.5) <= 188, "linear mid maps to around 188 sRGB")
+
+test_geometry_conversion = -> void
+  roundness = adapter::raylib_roundness(orquium::Rectangle(0.0, 0.0, 40.0, 20.0), 5.0)
+  test::is_true(math::abs(roundness - 0.25) < 0.0001, "roundness normalizes by shortest side")
+  test::equal(adapter::raylib_roundness(orquium::Rectangle(0.0, 0.0, 40.0, 20.0), 0.0), 0.0, "zero corner radius")
+  test::equal(adapter::raylib_roundness(orquium::Rectangle(0.0, 0.0, 0.0, 0.0), 5.0), 0.0, "empty rectangle has no roundness")
+
+test_draw_list_inspection = -> void
+  mut assets = orquium::AssetTable()
+  texture = assets.request_texture("textures/player").value()
+  font = assets.request_font("fonts/ui").value()
+  target = assets.request_render_target("targets/offscreen").value()
+  pending_texture = assets.request_texture("textures/pending").value()
+  mesh = assets.request_mesh("meshes/cube").value()
+  material = assets.request_material("materials/standard").value()
+  assets.complete_load(orquium::asset_kind_texture, texture.code(), true, "")
+  assets.complete_load(orquium::asset_kind_font, font.code(), true, "")
+  assets.complete_load(orquium::asset_kind_render_target, target.code(), true, "")
+  assets.complete_load(orquium::asset_kind_mesh, mesh.code(), true, "")
+  assets.complete_load(orquium::asset_kind_material, material.code(), true, "")
+
+  mut draw_list = orquium::DrawList()
+  draw_list.push_clear(orquium::Color())
+  draw_list.push_view_2d(orquium::Camera2D())
+  draw_list.push_sprite(texture, orquium::Rectangle(0.0, 0.0, 10.0, 10.0))
+  draw_list.push_sprite(pending_texture, orquium::Rectangle(0.0, 0.0, 10.0, 10.0))
+  draw_list.push_rectangle(orquium::Rectangle(0.0, 0.0, 5.0, 5.0), orquium::Color())
+  draw_list.push_circle(orquium::Vector2(2.0, 2.0), 1.0, orquium::Color())
+  draw_list.push_line(orquium::Vector2(0.0, 0.0), orquium::Vector2(1.0, 1.0), orquium::Color())
+  default_font = orquium::TextDrawCommand().font
+  draw_list.push_text(default_font, "default font", orquium::Vector2(1.0, 1.0), 16.0, orquium::Color())
+  draw_list.push_text(font, "loaded font", orquium::Vector2(1.0, 1.0), 16.0, orquium::Color())
+  draw_list.push_view_2d(orquium::Camera2D())
+  draw_list.push_end_view()
+  draw_list.push_scissor(orquium::Rectangle(0.0, 0.0, 50.0, 50.0))
+  draw_list.push_clear_scissor()
+  draw_list.push_render_target(target)
+  draw_list.push_end_render_target()
+  draw_list.push_blend_mode(orquium::blend_mode_additive)
+  draw_list.push_view_3d(orquium::Camera3D())
+  draw_list.push_mesh(mesh, material, orquium::Transform3D())
+  draw_list.push_clear_depth()
+
+  inspection = adapter::inspect_draw_list(draw_list, assets)
+  test::equal(inspection.supported_draw_commands, 15, "supported 2D commands include default font")
+  test::equal(inspection.skipped_asset_commands, 1, "loading texture is skipped")
+  test::equal(inspection.unsupported_3d_commands, 3, "3D commands are declared unsupported")
+  test::equal(inspection.malformed_commands, 0, "no malformed commands")
+
+main = -> void
+  test_color_conversion()
+  test_geometry_conversion()
+  test_draw_list_inspection()

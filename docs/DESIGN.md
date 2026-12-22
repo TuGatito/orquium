@@ -925,3 +925,38 @@ command contracts described here.
 - `benchmarks/scene_loop.pengu` measures large-lifecycle spawn, Pong fixed
   steps with extraction, queued command application and event publish;
   recorded results are in `benchmarks/RESULTS.md`.
+
+## 16. F4 raylib adapter surface
+
+- `adapters/raylib/` is a separate `kind = "cpp"` package with a pinned
+  `pengu.lock`. It depends on an exact `orquium` commit and a pinned
+  `raylib-penguscript` commit; the pure core never imports it.
+- `RaylibHost` owns raw raylib resources keyed by Orquium asset handle codes,
+  active audio voice states, linear fade states, bus volumes and host
+  configuration (font loading size, render-target dimensions and voice limit).
+  Its destructor unloads remaining textures, fonts, sounds, music and render
+  targets; the borrowed raylib default font is never unloaded.
+- `open_raylib_window`/`open_raylib_audio_device` hide backend construction in
+  the minimal backend entry point. `window_should_close`,
+  `raylib_frame_delta_seconds` and `capture_raylib_input` supply the neutral
+  host poll values. `process_host_requests` applies cursor visibility/capture
+  and returns a cooperative quit flag; window-mode extensions are explicitly
+  marked adapter-specific.
+- `render_frame` consumes `DrawList` through accessors, enforces the ready-handle
+  check against `AssetTable`, executes 2D commands in stored order, balances
+  camera/scissor/render-target/blend state, and skips invalid or unsupported 3D
+  commands into `FrameDiagnostics`. `inspect_draw_list` is the pure preflight
+  with identical skip rules for headless conformance tests.
+- Asset loading is stage-based on the main thread: requests become
+  `AssetLoadCompletion` values, applied to the next frame's `AssetTable` state;
+  releases free backend resources after presentation and acknowledge the table.
+  Missing files and unsupported mesh/material/shader kinds are failed values,
+  not panics.
+- `execute_audio_frame` owns voices, streaming music updates, sound/music
+  looping, volume/pitch/pan, master and extra bus volumes, linear fades and the
+  voice limit. Spatial audio is declared unsupported in F4 and skipped with a
+  diagnostic; listener updates are accepted and ignored.
+- `raylib_capabilities()` declares 32 default voices, no 3D lights, 16384
+  maximum texture edge, render targets enabled, spatial audio disabled and
+  instancing disabled. The F4 Pong example composes the pure F3 Pong scene with
+  this adapter and a real window/audio device.

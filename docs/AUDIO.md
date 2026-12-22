@@ -88,3 +88,16 @@ play audio. Real playback through raylib (voices, streaming music, fades,
 buses, listener/spatial attenuation) is implemented in F4/F6. Headless tests
 record `AudioFrame` values and verify command ordering and accessors, as in
 `tests/audio_contract.test.pengu`.
+
+## 6. F4 raylib implementation notes
+
+`orquium-raylib` executes audio commands with adapter-owned voices, streaming
+music updates, sound/music looping, master and extra bus volumes, linear fades
+and a configurable voice limit (32 by default). Ready sound/music handles are
+validated against `AssetTable`; not-ready or stale handles increment
+`skipped_audio_command_count`. One raw raylib sound resource is used per loaded
+sound, so retriggering restarts the resource; new sound plays beyond the voice
+limit are skipped. Playing music replaces the previous active music voice.
+Pitch is clamped to `[0.05, 4.0]`, pan to `[-1, 1]` and volume/fade targets to
+`[0, 1]`. Spatial sounds are declared unsupported in F4 and skipped with a
+diagnostic; listener commands are accepted and ignored.

@@ -1,0 +1,421 @@
+-- raylib audio executor for Orquium AudioFrame commands.
+--
+-- The adapter owns raylib voices, track streaming music, applies bus and
+-- master volumes, runs linear fades and enforces the host voice limit. Sound
+-- commands whose handles are not ready are skipped with diagnostics. Spatial
+-- audio and listener updates are not supported in F4 and are skipped or
+-- ignored explicitly.
+
+realm orquium_raylib
+
+invoke "orquium/src/lib" as orquium
+invoke "raylib/src/penguray"
+invoke "raylib/native/raylib.d" as raylib_raw
+invoke "std/math"
+
+clamp_audio_volume = (value: double) -> double
+  math::clamp(value, 0.0, 1.0)
+
+clamp_audio_pitch = (value: double) -> double
+  if value <= 0.0
+    return 1.0
+  math::clamp(value, 0.05, 4.0)
+
+clamp_audio_pan = (value: double) -> double
+  math::clamp(value, -1.0, 1.0)
+
+-- Applies stored voice fields to the raylib resource, multiplying by the
+-- voice's non-master bus volume. Bus 0 is handled by raylib master volume.
+refresh_voice_controls = (adapter_host: ref<RaylibHost>, voice: AudioVoiceState) -> void
+  mut bus_volume: double = 1.0
+  if voice.bus != 0
+    bus_option = adapter_host.bus_volumes.get(voice.bus)
+    if bus_option.is_some()
+      bus_volume = bus_option.value()
+  effective_volume = clamp_audio_volume(voice.base_volume * bus_volume)
+  if voice.kind_code == 1
+    sound_option = adapter_host.sounds.get(voice.handle_code)
+    if sound_option.is_some()
+      sound = sound_option.value()
+      unsafe
+        raylib_raw::SetSoundVolume(sound, float::from(effective_volume))
+        raylib_raw::SetSoundPitch(sound, float::from(voice.pitch))
+        raylib_raw::SetSoundPan(sound, float::from(voice.pan))
+  else if voice.kind_code == 2
+    music_option = adapter_host.music_streams.get(voice.handle_code)
+    if music_option.is_some()
+      music = music_option.value()
+      unsafe
+        raylib_raw::SetMusicVolume(music, float::from(effective_volume))
+        raylib_raw::SetMusicPitch(music, float::from(voice.pitch))
+        raylib_raw::SetMusicPan(music, float::from(voice.pan))
+
+stop_voice_backend = (adapter_host: ref<RaylibHost>, voice: AudioVoiceState) -> void
+  if voice.kind_code == 1
+    sound_option = adapter_host.sounds.get(voice.handle_code)
+    if sound_option.is_some()
+      sound = sound_option.value()
+      unsafe
+        raylib_raw::StopSound(sound)
+  else if voice.kind_code == 2
+    music_option = adapter_host.music_streams.get(voice.handle_code)
+    if music_option.is_some()
+      music = music_option.value()
+      unsafe
+        raylib_raw::StopMusicStream(music)
+
+pause_voice_backend = (adapter_host: ref<RaylibHost>, voice: AudioVoiceState, paused: bool) -> void
+  if voice.kind_code == 1
+    sound_option = adapter_host.sounds.get(voice.handle_code)
+    if sound_option.is_some()
+      sound = sound_option.value()
+      unsafe
+        if paused
+          raylib_raw::PauseSound(sound)
+        else
+          raylib_raw::ResumeSound(sound)
+  else if voice.kind_code == 2
+    music_option = adapter_host.music_streams.get(voice.handle_code)
+    if music_option.is_some()
+      music = music_option.value()
+      unsafe
+        if paused
+          raylib_raw::PauseMusicStream(music)
+        else
+          raylib_raw::ResumeMusicStream(music)
+
+refresh_all_voice_controls = (adapter_host: ref<RaylibHost>) -> void
+  mut index: size_t = size_t::from(0)
+  while index < #adapter_host.audio_voices
+    voice = adapter_host.audio_voices[index]
+    if voice.active
+      refresh_voice_controls(adapter_host, voice)
+    index = index + size_t::from(1)
+
+update_audio_fades = ( mut adapter_host: RaylibHost, delta_seconds: double) -> void
+  mut fade_index: size_t = size_t::from(0)
+  while fade_index < #adapter_host.audio_fades
+    mut fade = adapter_host.audio_fades[fade_index]
+    if fade.active
+      fade.elapsed_seconds = fade.elapsed_seconds + delta_seconds
+      mut fraction: double = 1.0
+      if fade.duration_seconds > 0.0
+        fraction = math::clamp(fade.elapsed_seconds / fade.duration_seconds, 0.0, 1.0)
+      current_volume = clamp_audio_volume(fade.start_volume + (fade.target_volume - fade.start_volume) * fraction)
+      if fade.target_kind == 3
+        adapter_host.bus_volumes.remove(fade.bus)
+        adapter_host.bus_volumes.insert(fade.bus, current_volume)
+        if fade.bus == 0
+          unsafe
+            raylib_raw::SetMasterVolume(float::from(current_volume))
+        else
+          refresh_all_voice_controls(ref(adapter_host))
+      else
+        mut voice_index: size_t = size_t::from(0)
+        while voice_index < #adapter_host.audio_voices
+          mut voice = adapter_host.audio_voices[voice_index]
+          if voice.active and voice.kind_code == fade.target_kind and voice.handle_code == fade.handle_code
+            voice.base_volume = current_volume
+            if fraction >= 1.0 and voice.stopping
+              stop_voice_backend(ref(adapter_host), voice)
+              voice.active = false
+            adapter_host.audio_voices[voice_index] = voice
+            if voice.active
+              refresh_voice_controls(ref(adapter_host), voice)
+          voice_index = voice_index + size_t::from(1)
+      if fraction >= 1.0
+        fade.active = false
+      adapter_host.audio_fades[fade_index] = fade
+    fade_index = fade_index + size_t::from(1)
+
+advance_audio_host = ( mut adapter_host: RaylibHost, delta_seconds: double) -> void
+  update_audio_fades( mut adapter_host, delta_seconds)
+  for _, music in adapter_host.music_streams
+    unsafe
+      raylib_raw::UpdateMusicStream(music)
+  mut voice_index: size_t = size_t::from(0)
+  while voice_index < #adapter_host.audio_voices
+    voice = adapter_host.audio_voices[voice_index]
+    if voice.active and voice.kind_code == 1 and voice.loop and not voice.paused and not voice.stopping
+      sound_option = adapter_host.sounds.get(voice.handle_code)
+      if sound_option.is_some()
+        sound = sound_option.value()
+        mut is_playing: bool = false
+        unsafe
+          is_playing = raylib_raw::IsSoundPlaying(sound)
+        if not is_playing
+          unsafe
+            raylib_raw::PlaySound(sound)
+    voice_index = voice_index + size_t::from(1)
+
+add_audio_fade = ( mut adapter_host: RaylibHost, target_kind: int, handle_code: int64_t, bus: int, start_volume: double, target_volume: double, duration_seconds: double) -> void
+  mut fade = AudioFadeState()
+  fade.target_kind = target_kind
+  fade.handle_code = handle_code
+  fade.bus = bus
+  fade.start_volume = start_volume
+  fade.target_volume = target_volume
+  fade.elapsed_seconds = 0.0
+  fade.duration_seconds = duration_seconds
+  fade.active = true
+  adapter_host.audio_fades.push(fade)
+
+execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDevice, assets: orquium::AssetTable, audio_frame: orquium::AudioFrame, delta_seconds: double, mut diagnostics: orquium::FrameDiagnostics) -> void
+  advance_audio_host( mut adapter_host, delta_seconds)
+  mut command_index: size_t = size_t::from(0)
+  while command_index < audio_frame.length()
+    command_option = audio_frame.command_at(command_index)
+    if command_option.is_none()
+      diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+    else
+      command: orquium::AudioCommand = command_option.value()
+      play_sound_option = command.as_play_sound()
+      play_music_option = command.as_play_music()
+      stop_sound_option = command.as_stop_sound()
+      stop_music_option = command.as_stop_music()
+      pause_option = command.as_pause()
+      bus_option = command.as_bus_volume()
+      listener_option = command.as_listener()
+      spatial_option = command.as_play_spatial_sound()
+
+      if play_sound_option.is_some()
+        play_command: orquium::SoundPlayCommand = play_sound_option.value()
+        sound_code = play_command.sound.code()
+        if not assets.is_ready(sound_code)
+          diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+        else
+          sound_option = adapter_host.sounds.get(sound_code)
+          if sound_option.is_none()
+            diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+          else
+            mut active_voice_count: int = 0
+            mut existing_voice_index: int = -1
+            mut inactive_voice_index: int = -1
+            mut voice_index: size_t = size_t::from(0)
+            while voice_index < #adapter_host.audio_voices
+              voice = adapter_host.audio_voices[voice_index]
+              if voice.active and voice.kind_code == 1
+                active_voice_count = active_voice_count + 1
+                if voice.handle_code == sound_code
+                  existing_voice_index = int::try_from(voice_index).value_or(-1)
+              else if not voice.active and inactive_voice_index < 0
+                inactive_voice_index = int::try_from(voice_index).value_or(-1)
+              voice_index = voice_index + size_t::from(1)
+            mut can_play: bool = true
+            if existing_voice_index < 0 and active_voice_count >= adapter_host.configured_maximum_voice_count
+              can_play = false
+            if not can_play
+              diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+            else
+              mut new_voice = AudioVoiceState()
+              new_voice.handle_code = sound_code
+              new_voice.kind_code = 1
+              new_voice.base_volume = clamp_audio_volume(play_command.volume)
+              new_voice.bus = play_command.bus
+              new_voice.pitch = clamp_audio_pitch(play_command.pitch)
+              new_voice.pan = clamp_audio_pan(play_command.pan)
+              new_voice.loop = play_command.loop
+              new_voice.active = true
+              new_voice.paused = false
+              new_voice.stopping = false
+              if existing_voice_index >= 0
+                existing_index = size_t::from(existing_voice_index)
+                adapter_host.audio_voices[existing_index] = new_voice
+              else if inactive_voice_index >= 0
+                reuse_index = size_t::from(inactive_voice_index)
+                adapter_host.audio_voices[reuse_index] = new_voice
+              else
+                adapter_host.audio_voices.push(new_voice)
+              refresh_voice_controls(ref(adapter_host), new_voice)
+              sound = sound_option.value()
+              unsafe
+                raylib_raw::PlaySound(sound)
+      else if play_music_option.is_some()
+        music_command: orquium::MusicPlayCommand = play_music_option.value()
+        music_code = music_command.music.code()
+        if not assets.is_ready(music_code)
+          diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+        else
+          music_option = adapter_host.music_streams.get(music_code)
+          if music_option.is_none()
+            diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+          else
+            mut music = music_option.value()
+            music.looping = music_command.loop
+            adapter_host.music_streams.remove(music_code)
+            adapter_host.music_streams.insert(music_code, music)
+            mut existing_voice_index: int = -1
+            mut inactive_voice_index: int = -1
+            mut voice_index: size_t = size_t::from(0)
+            while voice_index < #adapter_host.audio_voices
+              mut voice = adapter_host.audio_voices[voice_index]
+              if voice.active and voice.kind_code == 2
+                stop_voice_backend(ref(adapter_host), voice)
+                voice.active = false
+                adapter_host.audio_voices[voice_index] = voice
+              if not voice.active and inactive_voice_index < 0
+                inactive_voice_index = int::try_from(voice_index).value_or(-1)
+              if voice.kind_code == 2 and voice.handle_code == music_code
+                existing_voice_index = int::try_from(voice_index).value_or(-1)
+              voice_index = voice_index + size_t::from(1)
+            mut new_voice = AudioVoiceState()
+            new_voice.handle_code = music_code
+            new_voice.kind_code = 2
+            new_voice.base_volume = clamp_audio_volume(music_command.volume)
+            new_voice.bus = 0
+            new_voice.pitch = 1.0
+            new_voice.pan = 0.0
+            new_voice.loop = music_command.loop
+            new_voice.active = true
+            new_voice.paused = false
+            new_voice.stopping = false
+            if existing_voice_index >= 0
+              existing_index = size_t::from(existing_voice_index)
+              adapter_host.audio_voices[existing_index] = new_voice
+            else if inactive_voice_index >= 0
+              reuse_index = size_t::from(inactive_voice_index)
+              adapter_host.audio_voices[reuse_index] = new_voice
+            else
+              adapter_host.audio_voices.push(new_voice)
+            if music_command.fade_in_seconds > 0.0
+              new_voice.base_volume = 0.0
+              add_audio_fade( mut adapter_host, 2, music_code, 0, 0.0, clamp_audio_volume(music_command.volume), music_command.fade_in_seconds)
+            refresh_voice_controls(ref(adapter_host), new_voice)
+            unsafe
+              raylib_raw::PlayMusicStream(music)
+      else if stop_sound_option.is_some()
+        stop_command: orquium::SoundStopCommand = stop_sound_option.value()
+        sound_code = stop_command.sound.code()
+        if not assets.is_ready(sound_code)
+          diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+        else
+          mut found: bool = false
+          mut voice_index: size_t = size_t::from(0)
+          while voice_index < #adapter_host.audio_voices
+            mut voice = adapter_host.audio_voices[voice_index]
+            if voice.active and voice.kind_code == 1 and voice.handle_code == sound_code
+              found = true
+              if stop_command.fade_out_seconds > 0.0
+                voice.stopping = true
+                adapter_host.audio_voices[voice_index] = voice
+                add_audio_fade( mut adapter_host, 1, sound_code, 0, voice.base_volume, 0.0, stop_command.fade_out_seconds)
+              else
+                stop_voice_backend(ref(adapter_host), voice)
+                voice.active = false
+                adapter_host.audio_voices[voice_index] = voice
+            voice_index = voice_index + size_t::from(1)
+          if not found
+            sound_option = adapter_host.sounds.get(sound_code)
+            if sound_option.is_some()
+              sound = sound_option.value()
+              unsafe
+                raylib_raw::StopSound(sound)
+      else if stop_music_option.is_some()
+        stop_command: orquium::MusicStopCommand = stop_music_option.value()
+        mut voice_index: size_t = size_t::from(0)
+        while voice_index < #adapter_host.audio_voices
+          mut voice = adapter_host.audio_voices[voice_index]
+          if voice.active and voice.kind_code == 2
+            if stop_command.fade_out_seconds > 0.0
+              voice.stopping = true
+              adapter_host.audio_voices[voice_index] = voice
+              add_audio_fade( mut adapter_host, 2, voice.handle_code, 0, voice.base_volume, 0.0, stop_command.fade_out_seconds)
+            else
+              stop_voice_backend(ref(adapter_host), voice)
+              voice.active = false
+              adapter_host.audio_voices[voice_index] = voice
+          voice_index = voice_index + size_t::from(1)
+      else if pause_option.is_some()
+        pause_command: orquium::PauseAudioCommand = pause_option.value()
+        mut voice_index: size_t = size_t::from(0)
+        while voice_index < #adapter_host.audio_voices
+          mut voice = adapter_host.audio_voices[voice_index]
+          if voice.active
+            voice.paused = pause_command.paused
+            adapter_host.audio_voices[voice_index] = voice
+            pause_voice_backend(ref(adapter_host), voice, pause_command.paused)
+          voice_index = voice_index + size_t::from(1)
+      else if bus_option.is_some()
+        bus_command: orquium::BusVolumeCommand = bus_option.value()
+        target_volume = clamp_audio_volume(bus_command.volume)
+        mut start_volume: double = 1.0
+        if bus_command.bus == 0
+          start_volume = 1.0
+        else
+          current_option = adapter_host.bus_volumes.get(bus_command.bus)
+          if current_option.is_some()
+            start_volume = current_option.value()
+        if bus_command.fade_seconds > 0.0
+          add_audio_fade( mut adapter_host, 3, int64_t::from(0), bus_command.bus, start_volume, target_volume, bus_command.fade_seconds)
+        else
+          adapter_host.bus_volumes.remove(bus_command.bus)
+          adapter_host.bus_volumes.insert(bus_command.bus, target_volume)
+          if bus_command.bus == 0
+            unsafe
+              raylib_raw::SetMasterVolume(float::from(target_volume))
+          else
+            refresh_all_voice_controls(ref(adapter_host))
+      else if spatial_option.is_some()
+        diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+      else if listener_option.is_none()
+        diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+    command_index = command_index + size_t::from(1)
+
+-- Preflight classification of an AudioFrame without touching an audio device.
+-- Playable sound and music commands reference ready handles; spatial commands
+-- are reported separately because F4 declares spatial audio unsupported.
+rune AudioInspection
+  playable_commands: int
+  skipped_asset_commands: int
+  spatial_commands: int
+  malformed_commands: int
+
+  constructor()
+    @playable_commands = 0
+    @skipped_asset_commands = 0
+    @spatial_commands = 0
+    @malformed_commands = 0
+
+inspect_audio_frame = (audio_frame: orquium::AudioFrame, assets: orquium::AssetTable) -> AudioInspection
+  mut inspection = AudioInspection()
+  mut index: size_t = size_t::from(0)
+  while index < audio_frame.length()
+    command_option = audio_frame.command_at(index)
+    if command_option.is_none()
+      inspection.malformed_commands = inspection.malformed_commands + 1
+    else
+      command: orquium::AudioCommand = command_option.value()
+      play_sound_option = command.as_play_sound()
+      play_music_option = command.as_play_music()
+      stop_sound_option = command.as_stop_sound()
+      stop_music_option = command.as_stop_music()
+      pause_option = command.as_pause()
+      bus_option = command.as_bus_volume()
+      listener_option = command.as_listener()
+      spatial_option = command.as_play_spatial_sound()
+      if play_sound_option.is_some()
+        play_sound_command: orquium::SoundPlayCommand = play_sound_option.value()
+        if assets.is_ready(play_sound_command.sound.code())
+          inspection.playable_commands = inspection.playable_commands + 1
+        else
+          inspection.skipped_asset_commands = inspection.skipped_asset_commands + 1
+      else if play_music_option.is_some()
+        play_music_command: orquium::MusicPlayCommand = play_music_option.value()
+        if assets.is_ready(play_music_command.music.code())
+          inspection.playable_commands = inspection.playable_commands + 1
+        else
+          inspection.skipped_asset_commands = inspection.skipped_asset_commands + 1
+      else if stop_sound_option.is_some()
+        stop_sound_command: orquium::SoundStopCommand = stop_sound_option.value()
+        if assets.is_ready(stop_sound_command.sound.code())
+          inspection.playable_commands = inspection.playable_commands + 1
+        else
+          inspection.skipped_asset_commands = inspection.skipped_asset_commands + 1
+      else if stop_music_option.is_some() or pause_option.is_some() or bus_option.is_some() or listener_option.is_some()
+        inspection.playable_commands = inspection.playable_commands + 1
+      else if spatial_option.is_some()
+        inspection.spatial_commands = inspection.spatial_commands + 1
+      else
+        inspection.malformed_commands = inspection.malformed_commands + 1
+    index = index + size_t::from(1)
+  inspection

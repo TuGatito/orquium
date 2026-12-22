@@ -1,0 +1,18 @@
+[package]
+name = "orquium-raylib"
+version = "0.1.0"
+type = "lib"
+kind = "cpp"
+entry = "src/lib.pengu"
+description = "raylib host adapter for the pure Orquium core: window, input, 2D rendering, assets and audio."
+license = "MIT"
+
+[dependencies.orquium]
+git = "https://github.com/TuGatito/orquium"
+ref = "ab90583"
+subpath = "."
+
+[dependencies.raylib]
+git = "https://github.com/TuGatito/raylib-penguscript"
+ref = "77547f8cb97845422b6913650b0f1ae64d692d95"
+subpath = "."

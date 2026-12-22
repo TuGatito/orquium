@@ -1,0 +1,38 @@
+-- Window and audio-device lifecycle helpers for backend entry points.
+--
+-- These helpers keep the minimal application entry point independent of the
+-- raylib package alias: it can open the window and audio device through the
+-- adapter, while game code remains pure Orquium.
+
+realm orquium_raylib
+
+invoke "orquium/src/lib" as orquium
+invoke "raylib/src/penguray"
+invoke "raylib/native/raylib.d" as raylib_raw
+
+-- Opens a resizable raylib window and returns its RAII wrapper.
+open_raylib_window = (width: int, height: int, title: string) -> penguray::Window
+  penguray::Window(width, height, title, uint32_t::from(4), 256)
+
+-- Opens the raylib audio device and returns its RAII wrapper.
+open_raylib_audio_device = -> penguray::AudioDevice
+  penguray::AudioDevice()
+
+window_should_close = (window: penguray::Window) -> bool
+  window.should_close()
+
+set_window_target_fps = (window: penguray::Window, frames_per_second: int) -> void
+  window.set_target_fps(frames_per_second)
+
+-- Elapsed seconds reported by raylib for the previous presented frame.
+raylib_frame_delta_seconds = -> double
+  mut delta: double = 0.0
+  unsafe
+    delta = raylib_raw::GetFrameTime()
+  delta
+
+-- Declares F4 adapter capabilities: 32 default voices, no 3D light pipeline,
+-- 16384 max texture edge, render targets supported, spatial audio and
+-- instancing unsupported. The application can copy this into FrameOutput.
+raylib_capabilities = -> orquium::HostCapabilities
+  orquium::HostCapabilities(32, 0, 16384, true, false, false)

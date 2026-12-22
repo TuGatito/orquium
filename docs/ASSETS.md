@@ -187,3 +187,18 @@ The F2 tests in `tests/asset_table.test.pengu` and
 `tests/frame_order.test.pengu` cover request deduplication, completion/failure,
 stale events, release while loading, post-presentation acknowledgement, slot
 reuse and generation checks.
+
+## 6. F4 raylib host implementation
+
+The `orquium-raylib` adapter keeps `AssetTable` authoritative and stores
+backend resources in `RaylibHost` keyed by handle code. `process_asset_requests`
+loads textures, fonts, sounds, music and render targets synchronously on the
+main thread and returns `AssetLoadCompletion` values; missing files and
+unsupported mesh/material/shader requests fail as values with error strings.
+Completions are applied to the next frame's table stage. `apply_asset_releases`
+frees backend resources after presentation and calls
+`AssetTable.acknowledge_release`, counting stale releases in
+`FrameDiagnostics.stale_asset_event_count`. Failed handles retry after release
+through a new generation; old completions remain stale. Font loading size and
+render-target dimensions come from `RaylibHost` configuration. See
+`adapters/raylib/docs/ASSETS.md`.

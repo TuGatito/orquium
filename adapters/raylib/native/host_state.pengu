@@ -1,0 +1,136 @@
+-- State owned by the raylib host adapter.
+--
+-- The host stores backend resources keyed by Orquium asset handle codes,
+-- audio bus volumes, active voices and pending fades. It never exposes raylib
+-- handles through the public adapter API. Callers keep the RaylibHost value
+-- alive only while its window and audio device are alive; dropping the host
+-- releases remaining backend resources through RAII and render-target unload.
+
+realm orquium_raylib
+
+invoke "orquium/src/lib" as orquium
+invoke "raylib/src/penguray"
+invoke "raylib/native/raylib.d" as raylib_raw
+
+-- Active sound or streaming music voice owned by the adapter.
+rune AudioVoiceState
+  handle_code: int64_t
+  kind_code: int
+  base_volume: double
+  bus: int
+  pitch: double
+  pan: double
+  loop: bool
+  active: bool
+  paused: bool
+  stopping: bool
+
+  constructor()
+    @handle_code = int64_t::from(0)
+    @kind_code = 0
+    @base_volume = 1.0
+    @bus = 0
+    @pitch = 1.0
+    @pan = 0.0
+    @loop = false
+    @active = false
+    @paused = false
+    @stopping = false
+
+-- Linear fade over a number of seconds for a bus, sound or music voice.
+rune AudioFadeState
+  target_kind: int
+  handle_code: int64_t
+  bus: int
+  start_volume: double
+  target_volume: double
+  elapsed_seconds: double
+  duration_seconds: double
+  active: bool
+
+  constructor()
+    @target_kind = 0
+    @handle_code = int64_t::from(0)
+    @bus = 0
+    @start_volume = 1.0
+    @target_volume = 1.0
+    @elapsed_seconds = 0.0
+    @duration_seconds = 0.0
+    @active = false
+
+-- Adapter-owned backend resources and runtime audio state.
+rune RaylibHost
+  private textures: map<int64_t, raylib_raw::Texture>
+  private fonts: map<int64_t, raylib_raw::Font>
+  private sounds: map<int64_t, raylib_raw::Sound>
+  private music_streams: map<int64_t, raylib_raw::Music>
+  private render_targets: map<int64_t, raylib_raw::RenderTexture>
+  private default_fonts: map<int64_t, raylib_raw::Font>
+  private bus_volumes: map<int, double>
+  private audio_voices: vector<AudioVoiceState>
+  private audio_fades: vector<AudioFadeState>
+  private configured_font_size: int
+  private configured_render_target_width: int
+  private configured_render_target_height: int
+  private configured_maximum_voice_count: int
+
+  constructor()
+    @textures = map<int64_t, raylib_raw::Texture>{}
+    @fonts = map<int64_t, raylib_raw::Font>{}
+    @sounds = map<int64_t, raylib_raw::Sound>{}
+    @music_streams = map<int64_t, raylib_raw::Music>{}
+    @render_targets = map<int64_t, raylib_raw::RenderTexture>{}
+    @default_fonts = map<int64_t, raylib_raw::Font>{}
+    @bus_volumes = map<int, double>{}
+    @audio_voices = []
+    @audio_fades = []
+    @configured_font_size = 32
+    @configured_render_target_width = 320
+    @configured_render_target_height = 180
+    @configured_maximum_voice_count = 32
+
+  destructor
+    unsafe
+      for _, texture in @textures
+        if raylib_raw::IsTextureValid(texture)
+          raylib_raw::UnloadTexture(texture)
+      for _, font in @fonts
+        if raylib_raw::IsFontValid(font)
+          raylib_raw::UnloadFont(font)
+      for _, sound in @sounds
+        if raylib_raw::IsSoundValid(sound)
+          raylib_raw::UnloadSound(sound)
+      for _, music in @music_streams
+        if raylib_raw::IsMusicValid(music)
+          raylib_raw::UnloadMusicStream(music)
+      for _, target in @render_targets
+        raylib_raw::UnloadRenderTexture(target)
+
+enchanting RaylibHost
+  -- Font pixel height requested for loaded font assets.
+  mut set_font_loading_size = (pixel_size: int) -> void
+    if pixel_size > 0 and pixel_size <= 4096
+      @configured_font_size = pixel_size
+
+  font_loading_size = -> int
+    @configured_font_size
+
+  -- Default dimensions used when loading render-target assets.
+  mut set_render_target_size = (width: int, height: int) -> void
+    if width > 0 and height > 0 and width <= 16384 and height <= 16384
+      @configured_render_target_width = width
+      @configured_render_target_height = height
+
+  render_target_width = -> int
+    @configured_render_target_width
+
+  render_target_height = -> int
+    @configured_render_target_height
+
+  -- Maximum concurrent adapter voices before new sound plays are rejected.
+  mut set_maximum_voice_count = (voice_count: int) -> void
+    if voice_count > 0
+      @configured_maximum_voice_count = voice_count
+
+  maximum_voice_count = -> int
+    @configured_maximum_voice_count

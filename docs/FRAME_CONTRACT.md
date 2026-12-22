@@ -479,3 +479,17 @@ The tests `tests/frame_order.test.pengu`, `tests/input_gate.test.pengu`,
 `tests/asset_table.test.pengu`, `tests/audio_contract.test.pengu`,
 `tests/input_actions.test.pengu`, `tests/input_snapshot.test.pengu` and
 `tests/math_geometry.test.pengu` exercise these rules with scripted input.
+
+## 11. F4 raylib mapping
+
+`adapters/raylib` maps the neutral frame contract as follows: stage 1 uses
+`capture_raylib_input(window)` and `raylib_frame_delta_seconds()`; stage 2
+applies `AssetLoadCompletion` values returned by `process_asset_requests`;
+stage 3 uses `InputGate` with application `UiClaims`; stages 4–6 remain pure
+Orquium application code; stage 7 builds the `DrawList` and `AudioFrame` in
+`FrameOutput`; stage 8 calls `execute_audio_frame`, then `render_frame` (which
+opens the `FrameGuard` and presents), processes cooperative quit/cursor
+requests with `process_host_requests`, and acknowledges releases with
+`apply_asset_releases` after presentation. Asset loading is main-thread and
+stage-based in F4; completions are applied on the next frame rather than
+blocking simulation.

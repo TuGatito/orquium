@@ -9,6 +9,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- F4 `orquium-raylib` C++-backed adapter package under `adapters/raylib/` with pinned `orquium` and raylib dependencies and lock, window/audio-device lifecycle, input polling and neutral mapping, 2D render executor, asset loading/release lifecycle, audio executor with buses/fades/voice limit and host request processing.
+- F4 raylib Pong example with real keyboard input, texture/sound assets, neutral draw extraction and audio feedback, plus a three-frame display/audio smoke test; pure adapter tests for input mapping, render support, asset lifecycle, audio preflight, host requests and capabilities.
+- F4 adapter guides: `adapters/raylib/README.md`, `docs/CAPABILITIES.md`, `docs/ASSETS.md` and `docs/NATIVE_BOUNDARY.md`; core render/asset/audio/frame documents record the F4 implementation notes.
 - F3 deterministic `Rng` with Park-Miller reference behavior, serializable state, ranges, chance, forks and explicit reseeding.
 - F3 app-held `Diagnostics` counters for stale/processed commands, discarded fixed time, step-budget hits, queue high-water marks, asset errors, validation failures, transitions and published events.
 - F3 pure reference examples: headless Pong scene with queued commands, events, systems, validator and deterministic replay; application screen state machine with Loading/Menu/Play/Pause/Editor, reset-on-transition clock and queued intents; CRUD save model with validation, versioned JSON encoding/decoding and version-1 migration.

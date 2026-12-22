@@ -1,0 +1,151 @@
+-- Polls raylib input into an Orquium neutral InputSnapshot.
+--
+-- All native calls stay inside this adapter module and are wrapped in
+-- `unsafe` blocks. The returned snapshot contains no raylib values.
+
+realm orquium_raylib
+
+invoke "orquium/src/lib" as orquium
+invoke "raylib/src/penguray"
+invoke "raylib/native/raylib.d" as raylib_raw
+invoke "../src/input_mapping" as mapping
+
+-- Captures keyboard, pointer, wheel, touches, text, focus, viewport, DPI and
+-- gamepad state from the active raylib window. Edges are the ones reported by
+-- raylib for this poll.
+capture_raylib_input = (window: penguray::Window) -> orquium::InputSnapshot
+  mut snapshot = orquium::InputSnapshot()
+  snapshot.set_viewport(window.width(), window.height())
+  mut scale_x: double = 1.0
+  mut scale_y: double = 1.0
+  unsafe
+    dpi_scale = raylib_raw::GetWindowScaleDPI()
+    scale_x = dpi_scale.x
+    scale_y = dpi_scale.y
+  if scale_x > 0.0
+    snapshot.set_device_pixel_ratio(scale_x)
+  focused = window.is_focused()
+  snapshot.set_focus(focused)
+  if not focused
+    return snapshot
+
+  mut key_code: int = 0
+  while key_code < 512
+    mut key_is_down: bool = false
+    mut key_is_pressed: bool = false
+    mut key_is_released: bool = false
+    unsafe
+      key_is_down = raylib_raw::IsKeyDown(key_code)
+      key_is_pressed = raylib_raw::IsKeyPressed(key_code)
+      key_is_released = raylib_raw::IsKeyReleased(key_code)
+    neutral = mapping::neutral_key(key_code)
+    if key_is_down or key_is_pressed
+      snapshot.set_key_down(neutral, true)
+    if key_is_pressed
+      snapshot.add_key_pressed_edge(neutral)
+    if key_is_released
+      snapshot.add_key_released_edge(neutral)
+    key_code = key_code + 1
+
+  mut mouse_position_x: double = 0.0
+  mut mouse_position_y: double = 0.0
+  mut mouse_delta_x: double = 0.0
+  mut mouse_delta_y: double = 0.0
+  mut wheel_x: double = 0.0
+  mut wheel_y: double = 0.0
+  unsafe
+    mouse_position = raylib_raw::GetMousePosition()
+    mouse_delta = raylib_raw::GetMouseDelta()
+    wheel = raylib_raw::GetMouseWheelMoveV()
+    mouse_position_x = mouse_position.x
+    mouse_position_y = mouse_position.y
+    mouse_delta_x = mouse_delta.x
+    mouse_delta_y = mouse_delta.y
+    wheel_x = wheel.x
+    wheel_y = wheel.y
+  snapshot.set_pointer_position(orquium::Vector2(mouse_position_x as double, mouse_position_y as double))
+  snapshot.set_pointer_delta(orquium::Vector2(mouse_delta_x as double, mouse_delta_y as double))
+  snapshot.set_wheel_delta(orquium::Vector2(wheel_x as double, wheel_y as double))
+
+  mut pointer_code: int = 0
+  while pointer_code < 7
+    mut button_is_down: bool = false
+    mut button_is_pressed: bool = false
+    mut button_is_released: bool = false
+    unsafe
+      button_is_down = raylib_raw::IsMouseButtonDown(pointer_code)
+      button_is_pressed = raylib_raw::IsMouseButtonPressed(pointer_code)
+      button_is_released = raylib_raw::IsMouseButtonReleased(pointer_code)
+    neutral_button = mapping::neutral_pointer_button(pointer_code)
+    if button_is_down or button_is_pressed
+      snapshot.set_pointer_button_down(neutral_button, true)
+    if button_is_pressed
+      snapshot.add_pointer_button_pressed_edge(neutral_button)
+    if button_is_released
+      snapshot.add_pointer_button_released_edge(neutral_button)
+    pointer_code = pointer_code + 1
+
+  mut touch_count: int = 0
+  unsafe
+    touch_count = raylib_raw::GetTouchPointCount()
+  mut touch_index: int = 0
+  while touch_index < touch_count
+    mut touch_identifier: int = 0
+    mut touch_x: double = 0.0
+    mut touch_y: double = 0.0
+    unsafe
+      touch_identifier = raylib_raw::GetTouchPointId(touch_index)
+      touch_position = raylib_raw::GetTouchPosition(touch_index)
+      touch_x = touch_position.x
+      touch_y = touch_position.y
+    snapshot.add_touch(orquium::TouchContact(touch_identifier, orquium::Vector2(touch_x as double, touch_y as double), orquium::Vector2(), 1.0))
+    touch_index = touch_index + 1
+
+  mut text_input = ""
+  mut codepoint: int = 0
+  unsafe
+    codepoint = raylib_raw::GetCharPressed()
+  while codepoint > 0
+    mut character: char = '?'
+    unsafe
+      character = codepoint as char
+    text_input = "#{text_input}#{character}"
+    unsafe
+      codepoint = raylib_raw::GetCharPressed()
+  snapshot.set_text_input(text_input)
+
+  mut gamepad_index: int = 0
+  while gamepad_index < 4
+    mut gamepad_connected: bool = false
+    unsafe
+      gamepad_connected = raylib_raw::IsGamepadAvailable(gamepad_index)
+    snapshot.set_gamepad_connected(gamepad_index, gamepad_connected)
+    if gamepad_connected
+      mut raylib_button: int = 1
+      while raylib_button <= 17
+        mapped_option = mapping::neutral_gamepad_button(raylib_button)
+        if mapped_option.is_some()
+          neutral_button: orquium::GamepadButton = mapped_option.value()
+          mut button_is_down: bool = false
+          mut button_is_pressed: bool = false
+          mut button_is_released: bool = false
+          unsafe
+            button_is_down = raylib_raw::IsGamepadButtonDown(gamepad_index, raylib_button)
+            button_is_pressed = raylib_raw::IsGamepadButtonPressed(gamepad_index, raylib_button)
+            button_is_released = raylib_raw::IsGamepadButtonReleased(gamepad_index, raylib_button)
+          if button_is_down or button_is_pressed
+            snapshot.set_gamepad_button(gamepad_index, neutral_button, true)
+          if button_is_pressed
+            snapshot.add_gamepad_button_pressed_edge(gamepad_index, neutral_button)
+          if button_is_released
+            snapshot.add_gamepad_button_released_edge(gamepad_index, neutral_button)
+        raylib_button = raylib_button + 1
+      mut axis_index: int = 0
+      while axis_index < 6
+        mut axis_value: double = 0.0
+        unsafe
+          axis_value = raylib_raw::GetGamepadAxisMovement(gamepad_index, axis_index)
+        snapshot.set_gamepad_axis(gamepad_index, mapping::neutral_gamepad_axis(axis_index), axis_value)
+        axis_index = axis_index + 1
+    gamepad_index = gamepad_index + 1
+  snapshot

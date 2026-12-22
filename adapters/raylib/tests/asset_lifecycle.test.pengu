@@ -1,0 +1,53 @@
+-- F4 adapter asset lifecycle: request validation, completion application,
+-- failure retry, deferred release, stale events and generation reuse.
+
+invoke "std/test"
+invoke "orquium/src/lib" as orquium
+invoke "../src/lib" as adapter
+
+test_request_validation = -> void
+  mesh_request = orquium::AssetRequest(orquium::asset_kind_mesh, int64_t::from(1), "meshes/cube")
+  test::is_true(#adapter::asset_request_error(mesh_request) > 0, "mesh kind is unsupported in F4")
+  empty_request = orquium::AssetRequest(orquium::asset_kind_texture, int64_t::from(1), "")
+  test::is_true(#adapter::asset_request_error(empty_request) > 0, "empty key is rejected")
+  texture_request = orquium::AssetRequest(orquium::asset_kind_texture, int64_t::from(1), "textures/ok")
+  test::equal(#adapter::asset_request_error(texture_request), 0, "texture request is supported")
+
+test_completion_and_retry = -> void
+  mut assets = orquium::AssetTable()
+  first = assets.request_texture("textures/hero").value()
+  test::is_true(assets.is_loading(first.code()), "request starts loading")
+  failed = adapter::AssetLoadCompletion(orquium::asset_kind_texture, first.code(), false, "missing file")
+  test::is_true(adapter::apply_asset_completion( mut assets, failed), "failure completion accepted")
+  test::is_true(assets.is_failed(first.code()), "asset enters failed state")
+  test::equal(assets.asset_error(first.code()), "missing file", "error stored as value")
+  test::is_true(assets.release_texture(first), "failed asset can be released")
+  test::is_true(assets.is_releasing(first.code()), "release is deferred")
+  mut diagnostics = orquium::FrameDiagnostics()
+  releases = [orquium::AssetRelease(orquium::asset_kind_texture, first.code())]
+  mut adapter_host = adapter::RaylibHost()
+  adapter::apply_asset_releases( mut adapter_host, mut assets, releases, mut diagnostics)
+  test::is_true(assets.is_released(first.code()), "release acknowledged")
+  test::equal(diagnostics.stale_asset_event_count, 0, "valid release is not stale")
+  retry = assets.request_texture("textures/hero").value()
+  test::is_true(retry.code() != first.code(), "retry reuses slot with new generation")
+  test::is_true(assets.is_loading(retry.code()), "retry starts loading")
+  stale_completion = adapter::AssetLoadCompletion(orquium::asset_kind_texture, first.code(), true, "")
+  test::is_false(adapter::apply_asset_completion( mut assets, stale_completion), "old generation completion rejected")
+  good_completion = adapter::AssetLoadCompletion(orquium::asset_kind_texture, retry.code(), true, "")
+  test::is_true(adapter::apply_asset_completion( mut assets, good_completion), "current completion accepted")
+  test::is_true(assets.is_ready(retry.code()), "retry becomes ready")
+  test::is_false(assets.is_ready(first.code()), "old generation is not ready")
+
+test_release_stale_event = -> void
+  mut adapter_host = adapter::RaylibHost()
+  mut assets = orquium::AssetTable()
+  mut diagnostics = orquium::FrameDiagnostics()
+  releases = [orquium::AssetRelease(orquium::asset_kind_texture, int64_t::from(987654321))]
+  adapter::apply_asset_releases( mut adapter_host, mut assets, releases, mut diagnostics)
+  test::equal(diagnostics.stale_asset_event_count, 1, "unknown release counts as stale")
+
+main = -> void
+  test_request_validation()
+  test_completion_and_retry()
+  test_release_stale_event()

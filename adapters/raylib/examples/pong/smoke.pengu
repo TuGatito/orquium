@@ -1,0 +1,56 @@
+-- Display smoke test for the raylib adapter.
+--
+-- Opens a real window and audio device, loads one valid texture and sound,
+-- reports one missing texture as a value error, validates release/ack and runs
+-- three Pong frames. Run manually when a display is available:
+--   pengu run examples/pong/smoke.pengu
+
+invoke "std/io"
+invoke "std/test"
+invoke "orquium/src/lib" as orquium
+invoke "raylib/src/penguray"
+invoke "../../src/lib" as raylib_adapter
+invoke "./main" as pong_example
+
+smoke_assets = (window: penguray::Window, device: penguray::AudioDevice) -> void
+  mut adapter_host = raylib_adapter::RaylibHost()
+  mut assets = orquium::AssetTable()
+  texture = assets.request_texture("examples/pong/assets/ball.png").value()
+  missing = assets.request_texture("examples/pong/assets/does_not_exist.png").value()
+  sound = assets.request_sound("examples/pong/assets/beep.wav").value()
+  requests = assets.take_requests()
+  completions = raylib_adapter::process_asset_requests( mut adapter_host, window, device, requests)
+  mut index: size_t = size_t::from(0)
+  while index < #completions
+    raylib_adapter::apply_asset_completion( mut assets, completions[index])
+    index = index + size_t::from(1)
+  test::is_true(assets.is_ready(texture.code()), "valid texture loads")
+  test::is_true(assets.is_failed(missing.code()), "missing texture fails as a value")
+  test::is_true(#assets.asset_error(missing.code()) > 0, "missing texture has an error message")
+  test::is_true(assets.is_ready(sound.code()), "valid sound loads")
+  mut audio_frame = orquium::AudioFrame()
+  audio_frame.play_sound(sound, 0.5, 1.0, 0.0, 1, false)
+  audio_frame.set_bus_volume(1, 0.8)
+  mut audio_diagnostics = orquium::FrameDiagnostics()
+  raylib_adapter::execute_audio_frame( mut adapter_host, device, assets, audio_frame, 0.016, mut audio_diagnostics)
+  test::equal(audio_diagnostics.skipped_audio_command_count, 0, "ready sound command executes")
+  mut stop_frame = orquium::AudioFrame()
+  stop_frame.stop_sound(sound)
+  raylib_adapter::execute_audio_frame( mut adapter_host, device, assets, stop_frame, 0.016, mut audio_diagnostics)
+  test::is_true(assets.release_texture(texture), "texture release accepted")
+  test::is_false(assets.is_ready(texture.code()), "releasing handle is no longer ready")
+  releases = assets.take_releases()
+  mut diagnostics = orquium::FrameDiagnostics()
+  raylib_adapter::apply_asset_releases( mut adapter_host, mut assets, releases, mut diagnostics)
+  test::is_true(assets.is_released(texture.code()), "release acknowledged after presentation")
+  io::println("asset smoke passed")
+
+smoke_assets_device = (window: penguray::Window, device: penguray::AudioDevice) -> void
+  smoke_assets(window, device)
+
+main = -> void
+  window = raylib_adapter::open_raylib_window(320, 180, "Orquium raylib smoke")
+  device = raylib_adapter::open_raylib_audio_device()
+  smoke_assets_device(window, device)
+  pong_example::run_pong_session_with(window, device, 3)
+  io::println("raylib adapter smoke finished")

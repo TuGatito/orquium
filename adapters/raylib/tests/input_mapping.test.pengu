@@ -1,0 +1,39 @@
+-- F4 adapter input mapping: raylib codes to neutral keys, pointer buttons,
+-- gamepad buttons/axes and blend modes.
+
+invoke "std/test"
+invoke "orquium/src/lib" as orquium
+invoke "../src/lib" as adapter
+
+test_keyboard_and_pointer_mapping = -> void
+  key = adapter::neutral_key(65)
+  test::equal(key.code(), 65, "keyboard code is preserved")
+  test::is_true(key.equals(orquium::key_a), "raylib A maps to neutral A")
+  button = adapter::neutral_pointer_button(0)
+  test::is_true(button.equals(orquium::pointer_button_left), "left pointer button maps")
+  test::equal(adapter::neutral_pointer_button(2).code(), 2, "middle pointer button maps")
+
+test_gamepad_mapping = -> void
+  face_down = adapter::neutral_gamepad_button(7)
+  test::is_some(face_down, "right face down has a neutral button")
+  test::is_true(face_down.value().equals(orquium::gamepad_button_a), "raylib down face is A")
+  test::is_true(adapter::neutral_gamepad_button(6).value().equals(orquium::gamepad_button_b), "raylib right face is B")
+  test::is_true(adapter::neutral_gamepad_button(8).value().equals(orquium::gamepad_button_x), "raylib left face is X")
+  test::is_true(adapter::neutral_gamepad_button(5).value().equals(orquium::gamepad_button_y), "raylib up face is Y")
+  test::is_true(adapter::neutral_gamepad_button(14).value().equals(orquium::gamepad_button_start), "raylib middle is Start")
+  test::is_some(adapter::neutral_gamepad_button(1), "d-pad up maps")
+  test::equal(adapter::neutral_gamepad_button(1).value().code(), 10, "d-pad up code")
+  test::is_none(adapter::neutral_gamepad_button(0), "unknown raylib button is unmapped")
+  test::is_none(adapter::neutral_gamepad_button(99), "out of range button is unmapped")
+  test::equal(adapter::neutral_gamepad_axis(2).code(), 2, "axis code is preserved")
+
+test_blend_mode_mapping = -> void
+  test::equal(adapter::raylib_blend_mode_number(orquium::blend_mode_alpha), 0, "alpha blend")
+  test::equal(adapter::raylib_blend_mode_number(orquium::blend_mode_additive), 1, "additive blend")
+  test::equal(adapter::raylib_blend_mode_number(orquium::blend_mode_multiply), 2, "multiply blend")
+  test::equal(adapter::raylib_blend_mode_number(orquium::blend_mode_none), 6, "none maps to custom blend number")
+
+main = -> void
+  test_keyboard_and_pointer_mapping()
+  test_gamepad_mapping()
+  test_blend_mode_mapping()

@@ -481,3 +481,73 @@ through `../src/lib` (or `../../src/lib` from a subdirectory). Top-level
 functions in the example realm access private fields only within the same
 realm; tests use the exported top-level query and helper functions instead of
 matching example omens across realms.
+
+## 15. F4 raylib adapter findings
+
+### 15.1 `host` is a reserved identifier in binder contexts
+
+A parameter named `host` in adapter functions produced parser diagnostics such
+as `se esperaba un identificador en los parámetros` even though it looked like
+an ordinary name, likely because `host` is reserved by the platform/target
+syntax. Use `adapter_host` for host-state parameters and keep the reserved word
+out of identifiers.
+
+### 15.2 Cross-realm handle type names collide with core handles
+
+When the adapter imports both `orquium` (which defines `TextureHandle`,
+`FontHandle`, `SoundHandle`, `MusicHandle` and `RenderTextureHandle`) and the
+raylib package (which defines wrapper runes with the same short names), method
+lookups on `penguray::TextureHandle`/`FontHandle` can fail with diagnostics such
+as `el rune «TextureHandle» no tiene «width»` or `no tiene «measure»` even
+though the methods exist in the dependency source. Free functions such as
+`penguray::measure_text_ex` work, and raw raylib struct fields can also be
+opaque across package aliases when same-named types exist in the core realm.
+
+The adapter resolves this by storing raw raylib resources in `RaylibHost` and
+calling raw bindings inside its own `unsafe` blocks, while still using the
+safe `Window`, `FrameGuard` and `AudioDevice` wrappers. Public gameplay code
+never sees these handle/method collisions because it only receives Orquium
+types and adapter functions.
+
+### 15.3 Raw rune construction needs explicit values
+
+Raw binding structs without defaults (for example `RenderTexture` with its
+three fields) cannot be created with `RenderTexture()` from adapter code. Use
+an unsafe expression result when constructing a raw value from a native call:
+
+```pengu
+target: raylib_raw::RenderTexture = unsafe
+  raylib_raw::LoadRenderTexture(width, height)
+```
+
+and keep the value only in a map or local; do not try to zero-initialize it
+first.
+
+### 15.4 Field/method name collisions recur in host configuration
+
+`RaylibHost` initially used fields `font_loading_size`, `render_target_width`,
+`render_target_height` and `maximum_voice_count` alongside getter methods with
+the same names. C++ codegen rejected the generated definitions as conflicting
+declarations and assignments to read-only members. Store configuration in
+distinct fields (`configured_font_size`, `configured_render_target_width`,
+`configured_render_target_height`, `configured_maximum_voice_count`) and keep
+public getter names separate.
+
+### 15.5 Default handle construction is private across realms
+
+Core `FontHandle`, `TextureHandle` and `SoundHandle` constructors are private,
+so examples/tests in another realm cannot write `FontHandle()` for a default
+font placeholder. A default handle can be obtained from another public core
+value (for example `TextDrawCommand().font`) or from `AssetTable` requests. The
+adapter's text renderer still accepts handle code 0 as the host default font
+because commands constructed inside the core carry that value.
+
+### 15.6 Adapter smoke needs one window per process
+
+raylib/GLFW maintains a single active window per process; opening a second
+`Window` while the first is alive panics with `could not open the window
+(another window is already active or GLFW/OpenGL failed)`. The smoke example
+opens one window and audio device and passes them into the Pong session helper
+instead of creating nested windows. `DISPLAY=:0` was available in the F4
+development environment for the real-window smoke run; headless unit tests do
+not open a window or audio device.

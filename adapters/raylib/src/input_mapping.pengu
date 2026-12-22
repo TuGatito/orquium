@@ -1,0 +1,76 @@
+-- Pure input code mapping between raylib constants and Orquium neutral input.
+--
+-- raylib keyboard and pointer button numbers match the neutral key and pointer
+-- codes one-to-one. Gamepad face buttons use raylib's hardware layout, so the
+-- adapter maps them to Orquium's compact logical button codes.
+
+realm orquium_raylib
+
+invoke "orquium/src/lib" as orquium
+
+-- Maps a raylib keyboard key number to a neutral key code.
+neutral_key = (raylib_key_code: int) -> orquium::Key
+  orquium::Key(raylib_key_code)
+
+-- Maps a raylib mouse button number to a neutral pointer button code.
+neutral_pointer_button = (raylib_button_code: int) -> orquium::PointerButton
+  orquium::PointerButton(raylib_button_code)
+
+-- Maps a raylib gamepad button number to a neutral logical button.
+--
+-- Returns none for raylib buttons that have no Orquium logical equivalent.
+-- Face buttons: raylib DOWN/RIGHT/LEFT/UP map to A/B/X/Y. D-pad buttons use
+-- codes 10..13, triggers use 20..23, back/start/guide use 4/6/5 and thumb
+-- clicks use 14/15.
+neutral_gamepad_button = (raylib_button_code: int) -> orquium::GamepadButton?
+  if raylib_button_code == 7
+    return orquium::GamepadButton(0)
+  if raylib_button_code == 6
+    return orquium::GamepadButton(1)
+  if raylib_button_code == 8
+    return orquium::GamepadButton(2)
+  if raylib_button_code == 5
+    return orquium::GamepadButton(3)
+  if raylib_button_code == 13
+    return orquium::GamepadButton(4)
+  if raylib_button_code == 15
+    return orquium::GamepadButton(5)
+  if raylib_button_code == 14
+    return orquium::GamepadButton(6)
+  if raylib_button_code == 1
+    return orquium::GamepadButton(10)
+  if raylib_button_code == 2
+    return orquium::GamepadButton(11)
+  if raylib_button_code == 3
+    return orquium::GamepadButton(12)
+  if raylib_button_code == 4
+    return orquium::GamepadButton(13)
+  if raylib_button_code == 16
+    return orquium::GamepadButton(14)
+  if raylib_button_code == 17
+    return orquium::GamepadButton(15)
+  if raylib_button_code == 9
+    return orquium::GamepadButton(20)
+  if raylib_button_code == 10
+    return orquium::GamepadButton(21)
+  if raylib_button_code == 11
+    return orquium::GamepadButton(22)
+  if raylib_button_code == 12
+    return orquium::GamepadButton(23)
+  none
+
+-- Maps a raylib gamepad axis number to a neutral axis code. Axis numbers
+-- 0..3 are the two sticks and 4..5 are the triggers.
+neutral_gamepad_axis = (raylib_axis_code: int) -> orquium::GamepadAxis
+  orquium::GamepadAxis(raylib_axis_code)
+
+-- Maps a neutral additive/multiply/none blend mode to raylib's enum number.
+-- raylib numbers: alpha 0, additive 1, multiplied 2, custom 6.
+raylib_blend_mode_number = (mode: orquium::BlendMode) -> int
+  if mode.is_additive()
+    return 1
+  if mode.is_multiply()
+    return 2
+  if mode.is_none()
+    return 6
+  0

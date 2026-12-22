@@ -1,0 +1,54 @@
+-- F4 adapter pure audio preflight and neutral host-request interpretation.
+
+invoke "std/test"
+invoke "orquium/src/lib" as orquium
+invoke "../src/lib" as adapter
+
+test_audio_inspection = -> void
+  mut assets = orquium::AssetTable()
+  sound = assets.request_sound("audio/hit").value()
+  music = assets.request_music("audio/theme").value()
+  pending_sound = assets.request_sound("audio/pending").value()
+  assets.complete_load(orquium::asset_kind_sound, sound.code(), true, "")
+  assets.complete_load(orquium::asset_kind_music, music.code(), true, "")
+  mut audio_frame = orquium::AudioFrame()
+  audio_frame.play_sound(sound, 0.8, 1.0, 0.0, 1, false)
+  audio_frame.play_music(music, 0.5, 0.25, true)
+  audio_frame.play_sound(pending_sound)
+  audio_frame.set_bus_volume(1, 0.7)
+  audio_frame.set_paused( false)
+  audio_frame.play_spatial_sound(sound, orquium::Vector3(1.0, 2.0, 3.0))
+  inspection = adapter::inspect_audio_frame(audio_frame, assets)
+  test::equal(inspection.playable_commands, 4, "ready play, ready music, bus and pause are playable")
+  test::equal(inspection.skipped_asset_commands, 1, "loading sound command is skipped")
+  test::equal(inspection.spatial_commands, 1, "spatial command reported separately")
+  test::equal(inspection.malformed_commands, 0, "no malformed audio commands")
+
+test_host_requests = -> void
+  mut output = orquium::FrameOutput()
+  output.request_cursor(orquium::CursorRequest( false, false))
+  output.request_cursor(orquium::CursorRequest( true, true))
+  output.request_quit()
+  summary = adapter::interpret_host_requests(output.host_requests)
+  test::is_true(summary.quit_requested, "quit request detected")
+  test::is_true(summary.cursor_changed, "cursor change detected")
+  test::is_true(summary.cursor_visible, "last cursor request wins for visibility")
+  test::is_true(summary.cursor_captured, "last cursor request wins for capture")
+  mut no_requests: vector<orquium::HostRequest> = []
+  empty_summary = adapter::interpret_host_requests(no_requests)
+  test::is_false(empty_summary.quit_requested, "no requests means no quit")
+  test::is_false(empty_summary.cursor_changed, "no requests means no cursor change")
+
+test_capabilities = -> void
+  capabilities = adapter::raylib_capabilities()
+  test::equal(capabilities.maximum_voices, 32, "default voice limit")
+  test::equal(capabilities.maximum_lights, 0, "no 3D lights in F4")
+  test::equal(capabilities.maximum_texture_size, 16384, "texture edge limit")
+  test::is_true(capabilities.render_targets_supported, "render targets supported")
+  test::is_false(capabilities.spatial_audio_supported, "spatial audio unsupported")
+  test::is_false(capabilities.instancing_supported, "instancing unsupported")
+
+main = -> void
+  test_audio_inspection()
+  test_host_requests()
+  test_capabilities()

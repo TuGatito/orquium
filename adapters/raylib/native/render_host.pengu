@@ -1,0 +1,274 @@
+-- raylib 2D render executor for Orquium DrawList commands.
+--
+-- The executor reads commands through typed accessors, validates handles
+-- against the authoritative AssetTable, skips invalid or unsupported commands
+-- with FrameDiagnostics counters, and preserves observation order. Native
+-- raylib state transitions for cameras, scissors, render targets and blend
+-- modes are isolated in this adapter module behind `unsafe` blocks.
+
+realm orquium_raylib
+
+invoke "orquium/src/lib" as orquium
+invoke "raylib/src/penguray"
+invoke "raylib/native/raylib.d" as raylib_raw
+invoke "../src/render_support" as render_support
+invoke "std/math"
+
+to_pixel_int = (value: double) -> int
+  int::try_from(math::round(value)).value_or(0)
+
+draw_rectangle_command = (frame_guard: ref<penguray::FrameGuard>, command: orquium::RectangleDrawCommand) -> void
+  rectangle = render_support::raylib_rectangle(command.rectangle)
+  color = render_support::raylib_color(command.color)
+  roundness = render_support::raylib_roundness(command.rectangle, command.corner_radius)
+  if command.filled
+    if roundness > 0.0
+      frame_guard.draw_rectangle_rounded(rectangle, float::from(roundness), 8, color)
+    else
+      frame_guard.draw_rectangle(rectangle, color)
+  else
+    mut thickness = command.outline_thickness
+    if thickness <= 0.0
+      thickness = 1.0
+    if roundness > 0.0
+      frame_guard.draw_rectangle_rounded_lines(rectangle, float::from(roundness), 8, float::from(thickness), color)
+    else
+      frame_guard.draw_rectangle_lines(rectangle, float::from(thickness), color)
+
+draw_circle_command = (frame_guard: ref<penguray::FrameGuard>, command: orquium::CircleDrawCommand) -> void
+  if command.radius < 0.0
+    return
+  center = render_support::raylib_vector2(command.center)
+  color = render_support::raylib_color(command.color)
+  if command.filled
+    frame_guard.draw_circle(center, float::from(command.radius), color)
+  else
+    mut thickness = command.outline_thickness
+    if thickness <= 0.0
+      thickness = 1.0
+    frame_guard.draw_circle_lines(center, float::from(command.radius), float::from(thickness), color)
+
+draw_line_command = (frame_guard: ref<penguray::FrameGuard>, command: orquium::LineDrawCommand) -> void
+  mut thickness = command.thickness
+  if thickness <= 0.0
+    thickness = 1.0
+  frame_guard.draw_line_ex(render_support::raylib_vector2(command.start), render_support::raylib_vector2(command.end), float::from(thickness), render_support::raylib_color(command.color))
+
+-- Executes a neutral DrawList inside one window frame. The call opens and
+-- presents the frame through FrameGuard; unsupported 3D and invalid asset
+-- commands are skipped and counted in diagnostics.
+render_frame = ( mut adapter_host: RaylibHost, window: penguray::Window, assets: orquium::AssetTable, draw_list: orquium::DrawList, mut diagnostics: orquium::FrameDiagnostics) -> void
+  frame_guard = window.begin_frame()
+  mut view_is_open: bool = false
+  mut scissor_is_open: bool = false
+  mut target_is_open: bool = false
+  mut blend_is_open: bool = false
+  mut command_index: size_t = size_t::from(0)
+  while command_index < draw_list.length()
+    command_option = draw_list.command_at(command_index)
+    if command_option.is_none()
+      diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+    else
+      command: orquium::DrawCommand = command_option.value()
+
+      clear_option = command.as_clear()
+      if clear_option.is_some()
+        clear_command: orquium::ClearDrawCommand = clear_option.value()
+        frame_guard.clear_background(render_support::raylib_color(clear_command.color))
+      else
+        view_two_option = command.as_view_2d()
+        if view_two_option.is_some()
+          if view_is_open
+            diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+          else
+            view_command: orquium::View2DDrawCommand = view_two_option.value()
+            native_camera = render_support::raylib_camera2d(view_command.camera)
+            unsafe
+              raylib_raw::BeginMode2D(native_camera)
+            view_is_open = true
+        else if command.is_end_view()
+          if view_is_open
+            unsafe
+              raylib_raw::EndMode2D()
+            view_is_open = false
+          else
+            diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+        else
+          scissor_option = command.as_scissor()
+          if scissor_option.is_some()
+            scissor_command: orquium::ScissorDrawCommand = scissor_option.value()
+            if scissor_command.rectangle.width <= 0.0 or scissor_command.rectangle.height <= 0.0
+              diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+            else
+              if scissor_is_open
+                unsafe
+                  raylib_raw::EndScissorMode()
+              unsafe
+                raylib_raw::BeginScissorMode(to_pixel_int(scissor_command.rectangle.x), to_pixel_int(scissor_command.rectangle.y), to_pixel_int(scissor_command.rectangle.width), to_pixel_int(scissor_command.rectangle.height))
+              scissor_is_open = true
+          else if command.is_clear_scissor()
+            if scissor_is_open
+              unsafe
+                raylib_raw::EndScissorMode()
+              scissor_is_open = false
+          else
+            target_option = command.as_render_target()
+            if target_option.is_some()
+              target_command: orquium::RenderTargetDrawCommand = target_option.value()
+              if target_is_open or not assets.is_ready(target_command.target.code())
+                diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+              else
+                native_target_option = adapter_host.render_targets.get(target_command.target.code())
+                if native_target_option.is_none()
+                  diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+                else
+                  native_target: raylib_raw::RenderTexture = native_target_option.value()
+                  unsafe
+                    raylib_raw::BeginTextureMode(native_target)
+                  target_is_open = true
+            else if command.is_end_render_target()
+              if target_is_open
+                unsafe
+                  raylib_raw::EndTextureMode()
+                target_is_open = false
+              else
+                diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+            else
+              blend_option = command.as_blend_mode()
+              if blend_option.is_some()
+                blend_command: orquium::BlendModeDrawCommand = blend_option.value()
+                if blend_is_open
+                  unsafe
+                    raylib_raw::EndBlendMode()
+                unsafe
+                  raylib_raw::BeginBlendMode(render_support::raylib_blend_mode_number(blend_command.mode))
+                blend_is_open = true
+              else
+                sprite_option = command.as_sprite()
+                rectangle_option = command.as_rectangle()
+                circle_option = command.as_circle()
+                line_option = command.as_line()
+                text_option = command.as_text()
+                if sprite_option.is_some()
+                  sprite_command: orquium::SpriteDrawCommand = sprite_option.value()
+                  texture_code = sprite_command.texture.code()
+                  if not assets.is_ready(texture_code)
+                    diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+                  else
+                    texture_option = adapter_host.textures.get(texture_code)
+                    if texture_option.is_none()
+                      diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+                    else
+                      texture = texture_option.value()
+                      destination = render_support::raylib_rectangle(sprite_command.destination_rectangle)
+                      mut source = raylib_raw::Rectangle(float::from(0.0), float::from(0.0), float::from(texture.width), float::from(texture.height))
+                      if sprite_command.source_rectangle.is_some()
+                        source_rectangle: orquium::Rectangle = sprite_command.source_rectangle.value()
+                        source = render_support::raylib_rectangle(source_rectangle)
+                      unsafe
+                        raylib_raw::DrawTexturePro(texture, source, destination, raylib_raw::Vector2(float::from(0.0), float::from(0.0)), float::from(0.0), render_support::raylib_color(sprite_command.tint))
+                else if rectangle_option.is_some()
+                  rectangle_command: orquium::RectangleDrawCommand = rectangle_option.value()
+                  draw_rectangle_command(ref(frame_guard), rectangle_command)
+                else if circle_option.is_some()
+                  circle_command: orquium::CircleDrawCommand = circle_option.value()
+                  draw_circle_command(ref(frame_guard), circle_command)
+                else if line_option.is_some()
+                  line_command: orquium::LineDrawCommand = line_option.value()
+                  draw_line_command(ref(frame_guard), line_command)
+                else if text_option.is_some()
+                  text_command: orquium::TextDrawCommand = text_option.value()
+                  if text_command.font_size <= 0.0
+                    diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+                  else if text_command.font.code() == int64_t::from(0)
+                    default_font = ensure_default_font( mut adapter_host, window)
+                    unsafe
+                      raylib_raw::DrawTextEx(default_font, text_command.text, render_support::raylib_vector2(text_command.position), float::from(text_command.font_size), float::from(0.0), render_support::raylib_color(text_command.color))
+                  else if not assets.is_ready(text_command.font.code())
+                    diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+                  else
+                    font_option = adapter_host.fonts.get(text_command.font.code())
+                    if font_option.is_none()
+                      diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+                    else
+                      text_font = font_option.value()
+                      unsafe
+                        raylib_raw::DrawTextEx(text_font, text_command.text, render_support::raylib_vector2(text_command.position), float::from(text_command.font_size), float::from(0.0), render_support::raylib_color(text_command.color))
+                else
+                  diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+    command_index = command_index + size_t::from(1)
+  if blend_is_open
+    unsafe
+      raylib_raw::EndBlendMode()
+  if scissor_is_open
+    unsafe
+      raylib_raw::EndScissorMode()
+  if view_is_open
+    unsafe
+      raylib_raw::EndMode2D()
+  if target_is_open
+    unsafe
+      raylib_raw::EndTextureMode()
+
+-- Processes neutral host requests for cursor visibility/capture and quit.
+-- Returns true when a quit request was observed. Cursor state changes use the
+-- safe raylib Window wrappers. Window-mode operations are adapter extensions
+-- exposed separately below.
+process_host_requests = (window: penguray::Window, requests: vector<orquium::HostRequest>) -> bool
+  mut quit_requested: bool = false
+  mut index: size_t = 0
+  while index < #requests
+    request = requests[index]
+    if request.is_quit()
+      quit_requested = true
+    else
+      cursor_option = request.as_cursor_request()
+      if cursor_option.is_some()
+        cursor_request: orquium::CursorRequest = cursor_option.value()
+        if not cursor_request.visible
+          window.hide_cursor()
+        else if cursor_request.captured
+          window.disable_cursor()
+        else
+          window.enable_cursor()
+          window.show_cursor()
+    index = index + size_t::from(1)
+  quit_requested
+
+-- Adapter extension: toggles borderless fullscreen on the active window.
+toggle_raylib_fullscreen = (window: penguray::Window) -> void
+  window.toggle_fullscreen()
+
+-- Adapter extension: resizes the active window in logical pixels.
+resize_raylib_window = (window: penguray::Window, width: int, height: int) -> void
+  window.set_size(width, height)
+
+-- Pure summary of neutral host requests. Later cursor requests win.
+rune HostRequestSummary
+  quit_requested: bool
+  cursor_changed: bool
+  cursor_visible: bool
+  cursor_captured: bool
+
+  constructor()
+    @quit_requested = false
+    @cursor_changed = false
+    @cursor_visible = true
+    @cursor_captured = false
+
+interpret_host_requests = (requests: vector<orquium::HostRequest>) -> HostRequestSummary
+  mut summary = HostRequestSummary()
+  mut index: size_t = 0
+  while index < #requests
+    request = requests[index]
+    if request.is_quit()
+      summary.quit_requested = true
+    else
+      cursor_option = request.as_cursor_request()
+      if cursor_option.is_some()
+        cursor_request: orquium::CursorRequest = cursor_option.value()
+        summary.cursor_changed = true
+        summary.cursor_visible = cursor_request.visible
+        summary.cursor_captured = cursor_request.captured
+    index = index + 1
+  summary

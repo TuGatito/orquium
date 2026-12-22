@@ -177,3 +177,21 @@ The F2 headless host records `DrawList` snapshots instead of rendering. Tests
 in `tests/render_contract.test.pengu` cover accessors, payload fields, stable
 ordering, entity tie-breaks, clear/sequence reset and the declaration of 3D
 commands. Adapter rendering itself starts in F4.
+
+## 8. F4 raylib implementation notes
+
+`adapters/raylib/src/render_support.pengu` converts linear RGBA colors with the
+standard sRGB transfer function and rounds to the nearest display byte.
+`inspect_draw_list(draw_list, assets)` is the pure preflight used by headless
+conformance tests: it counts supported 2D commands, commands skipped for
+not-ready/stale handles, unsupported 3D commands and malformed entries using
+the same readiness rules as the executor. Default font code 0 is accepted for
+text; loaded font handles must be ready.
+
+`render_frame` in `render_host.pengu` opens one safe `FrameGuard`, executes 2D
+commands in stored order, balances camera/scissor/render-target/blend state and
+presents on guard exit. Text uses raylib's top-left `DrawTextEx` anchor and zero
+extra letter spacing; `measure_text` returns logical pixel metrics for UI work.
+Unsupported 3D commands and invalid handles increment
+`skipped_draw_command_count`. The adapter declares 16384 maximum texture edge,
+render targets supported, zero 3D lights and no instancing in F4.

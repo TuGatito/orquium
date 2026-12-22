@@ -1,0 +1,221 @@
+-- Asset loading, completion reporting, deferred release and text metrics.
+--
+-- raylib loads assets synchronously on the main thread. The adapter reports
+-- values as AssetLoadCompletion records; the application applies them to the
+-- authoritative AssetTable on the next frame's stage 2. Release is deferred:
+-- the adapter frees backend resources after presentation and acknowledges the
+-- release in the AssetTable. Errors are values, never panics.
+
+realm orquium_raylib
+
+invoke "orquium/src/lib" as orquium
+invoke "raylib/src/penguray"
+invoke "raylib/native/raylib.d" as raylib_raw
+invoke "std/result"
+
+-- Value result of loading one asset request.
+rune AssetLoadCompletion
+  kind: orquium::AssetKind
+  handle_code: int64_t
+  succeeded: bool
+  error_message: string
+
+  constructor(kind: orquium::AssetKind = orquium::AssetKind(), handle_code: int64_t = int64_t::from(0), succeeded: bool = false, error_message: string = "")
+    @kind = kind
+    @handle_code = handle_code
+    @succeeded = succeeded
+    @error_message = error_message
+
+-- Returns true when the adapter can load the asset kind in F4.
+asset_kind_supported = (kind: orquium::AssetKind) -> bool
+  kind.is_texture() or kind.is_font() or kind.is_sound() or kind.is_music() or kind.is_render_target()
+
+-- Human-readable error for unsupported asset kinds and invalid request keys.
+asset_request_error = (request: orquium::AssetRequest) -> string
+  if #request.key == 0
+    return "asset request key cannot be empty"
+  if not asset_kind_supported(request.kind)
+    return "orquium-raylib does not load this asset kind"
+  ""
+
+-- Loads a texture, font or render target and returns a completion value.
+-- Mesh, material and shader requests fail explicitly with an error string.
+process_visual_asset_request = ( mut adapter_host: RaylibHost, window: penguray::Window, request: orquium::AssetRequest) -> AssetLoadCompletion
+  validation_error = asset_request_error(request)
+  if #validation_error > 0
+    return AssetLoadCompletion(request.kind, request.handle_code, false, validation_error)
+  if request.kind.is_texture()
+    texture: raylib_raw::Texture = unsafe
+      raylib_raw::LoadTexture(request.key)
+    mut texture_is_valid: bool = false
+    unsafe
+      texture_is_valid = raylib_raw::IsTextureValid(texture)
+    if texture_is_valid
+      adapter_host.textures.insert(request.handle_code, texture)
+      return AssetLoadCompletion(request.kind, request.handle_code, true, "")
+    return AssetLoadCompletion(request.kind, request.handle_code, false, "could not load the texture: #{request.key}")
+  if request.kind.is_font()
+    font: raylib_raw::Font = unsafe
+      raylib_raw::LoadFontEx(request.key, adapter_host.configured_font_size, nullptr, 0)
+    mut font_is_valid: bool = false
+    unsafe
+      font_is_valid = raylib_raw::IsFontValid(font)
+    if font_is_valid
+      adapter_host.fonts.insert(request.handle_code, font)
+      return AssetLoadCompletion(request.kind, request.handle_code, true, "")
+    return AssetLoadCompletion(request.kind, request.handle_code, false, "could not load the font: #{request.key}")
+  if request.kind.is_render_target()
+    target: raylib_raw::RenderTexture = unsafe
+      raylib_raw::LoadRenderTexture(adapter_host.configured_render_target_width, adapter_host.configured_render_target_height)
+    mut target_is_valid: bool = false
+    unsafe
+      target_is_valid = raylib_raw::IsRenderTextureValid(target)
+    if target_is_valid
+      adapter_host.render_targets.insert(request.handle_code, target)
+      return AssetLoadCompletion(request.kind, request.handle_code, true, "")
+    return AssetLoadCompletion(request.kind, request.handle_code, false, "could not create render target")
+  AssetLoadCompletion(request.kind, request.handle_code, false, "orquium-raylib visual loader does not handle this asset kind")
+
+-- Loads a sound or music asset and returns a completion value.
+process_audio_asset_request = ( mut adapter_host: RaylibHost, device: penguray::AudioDevice, request: orquium::AssetRequest) -> AssetLoadCompletion
+  validation_error = asset_request_error(request)
+  if #validation_error > 0
+    return AssetLoadCompletion(request.kind, request.handle_code, false, validation_error)
+  if request.kind.is_sound()
+    sound: raylib_raw::Sound = unsafe
+      raylib_raw::LoadSound(request.key)
+    mut sound_is_valid: bool = false
+    unsafe
+      sound_is_valid = raylib_raw::IsSoundValid(sound)
+    if sound_is_valid
+      adapter_host.sounds.insert(request.handle_code, sound)
+      return AssetLoadCompletion(request.kind, request.handle_code, true, "")
+    return AssetLoadCompletion(request.kind, request.handle_code, false, "could not load the sound: #{request.key}")
+  if request.kind.is_music()
+    music: raylib_raw::Music = unsafe
+      raylib_raw::LoadMusicStream(request.key)
+    mut music_is_valid: bool = false
+    unsafe
+      music_is_valid = raylib_raw::IsMusicValid(music)
+    if music_is_valid
+      adapter_host.music_streams.insert(request.handle_code, music)
+      return AssetLoadCompletion(request.kind, request.handle_code, true, "")
+    return AssetLoadCompletion(request.kind, request.handle_code, false, "could not load the music: #{request.key}")
+  AssetLoadCompletion(request.kind, request.handle_code, false, "orquium-raylib audio loader does not handle this asset kind")
+
+-- Processes one asset request using both window and audio device capabilities.
+process_asset_request = ( mut adapter_host: RaylibHost, window: penguray::Window, device: penguray::AudioDevice, request: orquium::AssetRequest) -> AssetLoadCompletion
+  if request.kind.is_sound() or request.kind.is_music()
+    return process_audio_asset_request( mut adapter_host, device, request)
+  process_visual_asset_request( mut adapter_host, window, request)
+
+-- Processes a batch of requests and returns one completion per request.
+process_asset_requests = ( mut adapter_host: RaylibHost, window: penguray::Window, device: penguray::AudioDevice, requests: vector<orquium::AssetRequest>) -> vector<AssetLoadCompletion>
+  mut completions: vector<AssetLoadCompletion> = []
+  mut index: size_t = 0
+  while index < #requests
+    completion = process_asset_request( mut adapter_host, window, device, requests[index])
+    completions.push(completion)
+    index = index + size_t::from(1)
+  completions
+
+-- Applies a completion to the authoritative table. Returns false when the
+-- table rejected a stale or mismatched completion.
+apply_asset_completion = ( mut assets: orquium::AssetTable, completion: AssetLoadCompletion) -> bool
+  assets.complete_load(completion.kind, completion.handle_code, completion.succeeded, completion.error_message)
+
+-- Frees the backend resource associated with a release request.
+release_asset_resource = ( mut adapter_host: RaylibHost, release: orquium::AssetRelease) -> bool
+  code = release.handle_code
+  if release.kind.is_texture()
+    removed_texture = adapter_host.textures.remove(code)
+    if removed_texture.is_none()
+      return false
+    texture: raylib_raw::Texture = removed_texture.value()
+    unsafe
+      if raylib_raw::IsTextureValid(texture)
+        raylib_raw::UnloadTexture(texture)
+    return true
+  if release.kind.is_font()
+    removed_font = adapter_host.fonts.remove(code)
+    if removed_font.is_none()
+      return false
+    font: raylib_raw::Font = removed_font.value()
+    unsafe
+      if raylib_raw::IsFontValid(font)
+        raylib_raw::UnloadFont(font)
+    return true
+  if release.kind.is_sound()
+    removed_sound = adapter_host.sounds.remove(code)
+    if removed_sound.is_none()
+      return false
+    sound: raylib_raw::Sound = removed_sound.value()
+    unsafe
+      if raylib_raw::IsSoundValid(sound)
+        raylib_raw::UnloadSound(sound)
+    return true
+  if release.kind.is_music()
+    removed_music = adapter_host.music_streams.remove(code)
+    if removed_music.is_none()
+      return false
+    music: raylib_raw::Music = removed_music.value()
+    unsafe
+      if raylib_raw::IsMusicValid(music)
+        raylib_raw::UnloadMusicStream(music)
+    return true
+  if release.kind.is_render_target()
+    target_option = adapter_host.render_targets.remove(code)
+    if target_option.is_none()
+      return false
+    target: raylib_raw::RenderTexture = target_option.value()
+    unsafe
+      raylib_raw::UnloadRenderTexture(target)
+    return true
+  false
+
+-- Frees backend resources after presentation and acknowledges releases in the
+-- AssetTable. Stale release events increment the frame diagnostic counter.
+apply_asset_releases = ( mut adapter_host: RaylibHost, mut assets: orquium::AssetTable, releases: vector<orquium::AssetRelease>, mut diagnostics: orquium::FrameDiagnostics) -> void
+  mut index: size_t = 0
+  while index < #releases
+    release = releases[index]
+    mut acknowledged: bool = assets.acknowledge_release(release.handle_code)
+    if acknowledged
+      release_asset_resource( mut adapter_host, release)
+    else
+      diagnostics.stale_asset_event_count = diagnostics.stale_asset_event_count + 1
+      release_asset_resource( mut adapter_host, release)
+    index = index + size_t::from(1)
+
+-- Returns the host default font, caching it under handle code 0. The default
+-- font is owned by raylib and is never unloaded by the adapter.
+ensure_default_font = ( mut adapter_host: RaylibHost, window: penguray::Window) -> raylib_raw::Font
+  existing = adapter_host.default_fonts.get(int64_t::from(0))
+  if existing.is_some()
+    return existing.value()
+  font: raylib_raw::Font = unsafe
+    raylib_raw::GetFontDefault()
+  adapter_host.default_fonts.insert(int64_t::from(0), font)
+  font
+
+-- Measures text with one raw font handle.
+measure_with_font = (font: raylib_raw::Font, text: string, font_size: double, spacing: double) -> orquium::Vector2
+  measured: raylib_raw::Vector2 = unsafe
+    raylib_raw::MeasureTextEx(font, text, float::from(font_size), float::from(spacing))
+  x_value: double = measured.x
+  y_value: double = measured.y
+  orquium::Vector2(x_value, y_value)
+
+-- Measures text with the loaded font for a handle code, or the host default
+-- font when the code is 0. Returns an Orquium Vector2 in logical pixels.
+measure_text = ( mut adapter_host: RaylibHost, window: penguray::Window, font_code: int64_t, text: string, font_size: double, spacing: double) -> orquium::Vector2
+  if font_size <= 0.0
+    return orquium::Vector2(0.0, 0.0)
+  if font_code == int64_t::from(0)
+    default_font = ensure_default_font( mut adapter_host, window)
+    return measure_with_font(default_font, text, font_size, spacing)
+  font_option = adapter_host.fonts.get(font_code)
+  if font_option.is_none()
+    return orquium::Vector2(0.0, 0.0)
+  loaded_font: raylib_raw::Font = font_option.value()
+  measure_with_font(loaded_font, text, font_size, spacing)

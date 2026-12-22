@@ -260,13 +260,58 @@ Pong fixed steps/extraction, queued command application and event publication.
 Results are under `F3 — Scene, replay and save baseline` in
 `benchmarks/RESULTS.md`.
 
+## 3e. F4 raylib adapter tests (current)
+
+The adapter package has its own manifests, lock and tests under
+`adapters/raylib/`. Headless tests do not open a window or audio device:
+
+| File | Covers |
+|---|---|
+| `adapters/raylib/tests/input_mapping.test.pengu` | Keyboard/pointer code preservation, face/d-pad/trigger gamepad mapping, unmapped buttons, axis codes and blend-mode numbers |
+| `adapters/raylib/tests/render_support.test.pengu` | Linear-to-sRGB byte conversion and clamping, roundness normalization, DrawList preflight supported/skipped/unsupported counts including default font and stale handles |
+| `adapters/raylib/tests/asset_lifecycle.test.pengu` | Supported kind validation, completion application, failure values, release/acknowledge, retry with new generation, stale completion rejection and stale release diagnostics |
+| `adapters/raylib/tests/audio_and_host_contract.test.pengu` | Audio preflight for ready/loading handles, bus/pause and spatial classification, cursor/quit host request interpretation, declared capabilities |
+
+Display/audio smoke is run manually with an available server and device:
+
+```sh
+cd adapters/raylib
+pengu run examples/pong/smoke.pengu
+```
+
+It opens one raylib window and audio device, loads a real PNG texture, a WAV
+sound and a missing texture (failure value), checks deferred release
+acknowledgement, executes a sound play/stop command and runs three Pong frames.
+
+Adapter commands:
+
+```sh
+cd adapters/raylib
+pengu check src/lib.pengu
+pengu test tests
+pengu fmt --check src native tests examples
+pengu build examples/pong/main.pengu
+pengu build examples/pong/smoke.pengu
+pengu audit
+```
+
 ## 4. Required commands at each phase gate
 
 ```sh
 pengu check src/lib.pengu
-pengu test tests/spikes
-pengu fmt --check src tests
+pengu test tests
+pengu fmt --check src tests benchmarks examples
 pengu doc --out /tmp/orquium-api
+pengu audit
+```
+
+The adapter package has an additional gate:
+
+```sh
+cd adapters/raylib
+pengu check src/lib.pengu
+pengu test tests
+pengu fmt --check src native tests examples
 pengu audit
 ```
 

@@ -1,0 +1,17 @@
+-- Orquium raylib adapter entry point.
+realm orquium_raylib
+
+invoke "orquium/src/lib" as orquium
+invoke "raylib/native/raylib.d" as raylib_raw
+invoke "raylib/src/penguray"
+invoke "./input_mapping" as input_mapping
+invoke "../native/input_capture" as input_capture
+invoke "../native/host_state" as host_state
+invoke "../native/assets_host" as assets_host
+invoke "./render_support" as render_support
+invoke "../native/render_host" as render_host
+invoke "../native/audio_host" as audio_host
+invoke "../native/window_host" as window_host
+
+capability_summary = -> string
+  "orquium-raylib"
