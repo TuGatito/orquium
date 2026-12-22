@@ -8,7 +8,8 @@ changes, add a new record or amend the existing one with a visible note.
 |---|---|---|
 | [0001](0001-package-organization.md) | Accepted | Keep the core pure and isolate backend adapters in separate packages |
 | [0002](0002-text-measurement.md) | Accepted | Measure text from backend-supplied metrics through pure UI integration code |
+| [0003](0003-v1-versioning.md) | Accepted | Coordinate the v1 version line, pin package commits/locks, and gate publication on explicit approval |
 
-F0 establishes these two records. Later phases add records for decisions that
-affect public contracts, for example a font-metrics API change, capability
-tiers for 3D rendering or a change to the frame boundary.
+F0 establishes records 0001–0002; F8 adds the v1 versioning/publication record
+0003. Later major-line changes should add or amend an ADR before changing a
+public contract.

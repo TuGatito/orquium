@@ -1,6 +1,6 @@
 [package]
 name = "orquium"
-version = "0.1.0"
+version = "1.0.0"
 type = "lib"
 kind = "pengu"
 entry = "src/lib.pengu"

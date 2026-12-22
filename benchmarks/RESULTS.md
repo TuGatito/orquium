@@ -251,3 +251,76 @@ the equivalent direct `DrawList.push_sprite` loop. Measured kit means stay
 close to the direct baselines (about 0.2% for movement and 5.6% for sprites on
 this run), with no hidden allocation or scene access introduced by the kit.
 Results are informational for this machine, not pass/fail thresholds.
+
+
+## F8 — Release-candidate full benchmark sweep
+
+**Environment** (same reference machine as F2/F3/F6/F7)
+
+- CPU: Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz
+- OS kernel: Linux 7.3.9-300.fc45.x86_64
+- Compiler: PenguScript 0.4.0, pengu toolchain 0.1.0
+- Native C++ compiler: g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+- Samples per metric: 5, no separate warmup
+- Target: native C++
+
+Commands:
+
+```sh
+pengu run benchmarks/storage_pool.pengu
+pengu run benchmarks/entity_registry.pengu
+pengu run benchmarks/flow.pengu
+pengu run benchmarks/frame_primitives.pengu
+pengu run benchmarks/scene_loop.pengu
+pengu run benchmarks/render_3d_sort.pengu
+(cd packages/kit && pengu run benchmarks/kit_systems.pengu)
+```
+
+Selected summary rows (minimum / mean ns per operation; full raw samples are
+emitted by each benchmark command above):
+
+| Area | Operation | Size | Minimum | Mean |
+|---|---|---:|---:|---:|
+| Pool | insert | 1,000 | 3,143.503 | 3,225.175 |
+| Pool | insert | 10,000 | 3,436.783 | 3,964.166 |
+| Pool | insert | 100,000 | 4,166.767 | 4,315.649 |
+| Pool | lookup | 100,000 | 1,118.138 | 1,129.849 |
+| Pool | dense traversal | 100,000 | 1,151.981 | 1,182.746 |
+| Pool | remove | 100,000 | 2,878.893 | 2,975.340 |
+| Registry | create | 100,000 | 761.761 | 847.778 |
+| Registry | destroy | 100,000 | 706.217 | 802.757 |
+| Registry | reuse cycle | 100,000 | 1,253.824 | 1,345.521 |
+| Queue | push | 100,000 | 23.479 | 27.178 |
+| Queue | pop | 100,000 | 892.893 | 959.748 |
+| Queue | steady push/pop | 100,000 | 524.440 | 589.153 |
+| EventLog | emit | 100,000 | 21.911 | 24.885 |
+| EventLog | publish | 100,000 | 0.339 | 0.894 |
+| EventLog | visible read | 100,000 | 433.934 | 470.205 |
+| Frame | fixed clock | 10,000 | 777.436 | 816.444 |
+| Frame | input gate | 2,000 | 42,053.009 | 48,754.912 |
+| Frame | draw list push | 1,000 | 8,991.405 | 9,362.445 |
+| Frame | draw list sort | 1,000 | 19,556.866 | 21,697.489 |
+| Frame | draw list push | 5,000 | 9,332.626 | 9,739.675 |
+| Frame | draw list sort | 5,000 | 30,217.315 | 31,974.614 |
+| Frame | asset lifecycle cycle | 1,000 | 11,837.559 | 11,957.691 |
+| Scene | spawn with two components | 10,000 | 7,257.869 | 8,290.772 |
+| Scene | Pong fixed step/extraction | 1,000 | 64,290.539 | 71,303.636 |
+| Scene | Pong queued command apply | 5,000 | 1,436.547 | 1,463.860 |
+| Scene | Pong event emit/publish | 5,000 | 118.538 | 130.529 |
+| 3D | submission sort | 1,000 | 11,986.308 | 14,156.807 |
+| 3D | submission sort | 5,000 | 16,919.786 | 17,029.951 |
+| Kit | `move_with_velocity` | 500 | 2,841.060 | 2,946.260 |
+| Kit | direct core move | 500 | 2,860.286 | 2,957.378 |
+| Kit | `extract_sprite_draws` | 500 | 12,000.012 | 12,254.400 |
+| Kit | direct core sprite extract | 500 | 11,876.030 | 11,963.728 |
+
+Checksums in run order: `storage_pool_checksum 1665000`,
+`entity_registry_checksum 1110000`, `flow_checksum 75751119000`,
+`frame_checksum 150000`, `scene_checksum 125090`,
+`render_3d_sort_checksum 29585`, `kit_checksum 10000`.
+
+Results vary between runs due to machine load; these are informational
+measurements for this reference environment, not pass/fail thresholds. F8 did
+not change container algorithms or public data layouts; no avoidable unbounded
+growth or hidden allocation path was identified in the review documented in
+`docs/AUDIT.md`.

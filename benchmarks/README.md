@@ -84,6 +84,7 @@ checksum so timed work is consumed rather than optimized away.
 - F3 adds scene-loop baselines on the reference machine.
 - F6 adds deterministic 3D submission sorting baselines.
 - F7 adds kit-overlay baselines comparing kit systems with direct core loops.
+- F8 archives a fresh full-suite sweep and cross-references previous baselines in `RESULTS.md`.
 - Each phase gate records new results before the changelog and commit.
 - Benchmark baselines are informational unless a phase explicitly defines a
   target (for example O(1) amortized behavior, which is verified by scaling

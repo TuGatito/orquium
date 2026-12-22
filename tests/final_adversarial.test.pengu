@@ -1,0 +1,173 @@
+-- F8 final adversarial regression: entity reuse and stale commands, asset
+-- release during an active frame, clock reset at transitions and input claims.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+
+rune FinalPosition
+  x: double
+  y: double
+
+  constructor(initial_x: double = 0.0, initial_y: double = 0.0)
+    @x = initial_x
+    @y = initial_y
+
+rune FinalHealth
+  value: int
+
+  constructor(initial_value: int = 100)
+    @value = initial_value
+
+omen FinalCommand
+  Despawn(orquium::EntityId)
+  Spawn(double, double)
+  ClearVisibleEvents
+
+despawn_final_entity = ( mut registry: orquium::EntityRegistry, mut positions: orquium::Pool<FinalPosition>, mut healths: orquium::Pool<FinalHealth>, entity: orquium::EntityId) -> bool
+  positions.remove(entity)
+  healths.remove(entity)
+  registry.destroy(entity)
+
+test_entity_reuse_cleanup_and_stale_commands = -> void
+  mut registry = orquium::EntityRegistry(1, 100)
+  mut positions = orquium::Pool<FinalPosition>(1)
+  mut healths = orquium::Pool<FinalHealth>(1)
+  mut commands = orquium::Queue<FinalCommand>()
+  mut diagnostics = orquium::Diagnostics()
+
+  old_option = registry.create()
+  test::is_some(old_option, "old entity created")
+  old_entity: orquium::EntityId = old_option.value()
+  positions.insert(old_entity, FinalPosition(1.0, 2.0))
+  healths.insert(old_entity, FinalHealth(10))
+  test::is_true(positions.remove(old_entity), "cleanup removes position")
+  test::is_true(healths.remove(old_entity), "cleanup removes health")
+  test::is_true(registry.destroy(old_entity), "registry slot destroyed")
+  test::is_false(registry.is_alive(old_entity), "old identity dead immediately")
+  test::is_false(positions.contains(old_entity), "old component unavailable after cleanup")
+
+  new_option = registry.create()
+  test::is_some(new_option, "slot reused")
+  new_entity: orquium::EntityId = new_option.value()
+  test::is_true(new_entity.equals(old_entity) == false, "reused slot has a different generation")
+  positions.insert(new_entity, FinalPosition(9.0, 9.0))
+  healths.insert(new_entity, FinalHealth(99))
+
+  commands.push(FinalCommand::Despawn(old_entity))
+  commands.push(FinalCommand::Spawn(5.0, 6.0))
+  mut processed: int = 0
+  mut option = commands.pop()
+  while option.is_some() and processed < 8
+    command: FinalCommand = option.value()
+    match command
+      when Despawn(entity)
+        if registry.is_alive(entity)
+          removed = despawn_final_entity( mut registry, mut positions, mut healths, entity)
+        else
+          diagnostics.record_stale_command()
+      when Spawn(spawn_x, spawn_y)
+        spawned = registry.create()
+        if spawned.is_some()
+          spawned_entity: orquium::EntityId = spawned.value()
+          positions.insert(spawned_entity, FinalPosition(spawn_x, spawn_y))
+          healths.insert(spawned_entity, FinalHealth(50))
+      when ClearVisibleEvents
+        processed = processed
+    processed = processed + 1
+    option = commands.pop()
+
+  test::equal(processed, 2, "budget processed both commands")
+  test::equal(diagnostics.stale_commands(), int64_t::from(1), "stale command counted")
+  test::is_true(registry.is_alive(new_entity), "stale despawn did not kill reused slot")
+  test::is_true(positions.contains(new_entity), "stale despawn did not remove new position")
+  new_position: FinalPosition = positions.get(new_entity).value()
+  test::equal(new_position.x, 9.0, "new component untouched by stale cleanup")
+  test::equal(registry.alive_count(), size_t::from(2), "new entity plus spawned entity alive")
+  test::is_true(commands.is_empty(), "queue drained")
+
+test_asset_release_during_active_frame = -> void
+  mut assets = orquium::AssetTable()
+  texture_option = assets.request_texture("active/frame")
+  test::is_some(texture_option, "texture requested")
+  texture: orquium::TextureHandle = texture_option.value()
+  sound_option = assets.request_sound("active/beep")
+  test::is_some(sound_option, "sound requested")
+  sound: orquium::SoundHandle = sound_option.value()
+  requests = assets.take_requests()
+  test::equal(#requests, size_t::from(2), "two load requests queued")
+
+  test::is_true(assets.complete_load(orquium::asset_kind_texture, texture.code(), true, ""), "texture loaded")
+  test::is_true(assets.complete_load(orquium::asset_kind_sound, sound.code(), true, ""), "sound loaded")
+  test::is_true(assets.is_ready(texture.code()), "texture ready before frame")
+
+  mut draw_list = orquium::DrawList()
+  draw_list.push_sprite(texture, orquium::Rectangle(0.0, 0.0, 8.0, 8.0), none, orquium::Color(), 0, 0.0, none)
+  mut audio_frame = orquium::AudioFrame()
+  audio_frame.play_sound(sound, 0.5)
+  draw_list.push_clear(orquium::Color(0.0, 0.0, 0.0, 1.0), -100)
+  draw_list.sort_commands()
+  test::equal(draw_list.length(), size_t::from(2), "frame retains extracted command values")
+
+  test::is_true(assets.release_texture(texture), "texture release starts")
+  test::is_true(assets.release_sound(sound), "sound release starts during frame")
+  test::is_false(assets.is_ready(texture.code()), "releasing texture no longer ready")
+  test::is_true(assets.is_releasing(texture.code()), "texture releasing state")
+  test::is_false(assets.complete_load(orquium::asset_kind_texture, texture.code(), true, ""), "late completion rejected while releasing")
+  test::is_false(assets.release_texture(texture), "double release rejected")
+  releases = assets.take_releases()
+  test::equal(#releases, size_t::from(2), "two releases queued for host")
+  test::is_false(assets.acknowledge_release(texture.code() + int64_t::from(5)), "wrong handle ack rejected")
+  test::is_true(assets.acknowledge_release(texture.code()), "texture release acknowledged")
+  test::is_true(assets.acknowledge_release(sound.code()), "sound release acknowledged")
+  test::is_false(assets.acknowledge_release(texture.code()), "stale ack rejected")
+  test::is_true(assets.is_released(texture.code()), "released state recorded")
+
+  replacement_option = assets.request_texture("active/frame")
+  test::is_some(replacement_option, "released slot reusable")
+  replacement: orquium::TextureHandle = replacement_option.value()
+  test::is_true(replacement.code() != texture.code(), "replacement has new generation code")
+  test::is_false(assets.is_ready(texture.code()), "old handle cannot read replacement state")
+  test::is_true(assets.is_loading(replacement.code()), "replacement starts loading")
+  test::is_false(assets.complete_load(orquium::asset_kind_texture, texture.code(), true, ""), "old-generation completion rejected")
+
+test_transition_clock_reset_and_ui_claims = -> void
+  mut clock = orquium::FixedClock(0.125, 4, 1.0)
+  mut gate = orquium::InputGate()
+  mut claims = orquium::UiClaims()
+  claims.add_pointer_region(orquium::PointerClaim(orquium::Rectangle(0.0, 0.0, 100.0, 50.0), none, 1))
+  claims.capture_keyboard( true)
+  claims.set_modal( true)
+
+  mut raw = orquium::InputSnapshot()
+  raw.set_viewport(320, 180)
+  raw.set_focus( true)
+  raw.set_pointer_position(orquium::Vector2(25.0, 25.0))
+  raw.add_pointer_button_pressed_edge(orquium::pointer_button_left)
+  raw.set_key(orquium::key_d, true)
+  gate.begin_frame(raw, claims, true)
+  blocked = gate.gameplay_input()
+  test::is_false(blocked.was_pointer_button_pressed(orquium::pointer_button_left), "claimed modal pointer blocked")
+  test::is_false(blocked.is_key_down(orquium::key_d), "modal override blocks gameplay keyboard")
+  test::is_true(gate.ui_input().was_pointer_button_pressed(orquium::pointer_button_left), "UI still receives claimed click")
+
+  timing = clock.begin_frame(0.5)
+  test::equal(timing.step_count, 4, "maximum supported steps planned")
+  first_step = clock.next_step()
+  test::is_some(first_step, "first step available")
+  test::is_some(clock.next_step(), "second step pending before transition")
+  clock.reset()
+  test::is_none(clock.next_step(), "transition reset discards pending steps")
+  test::equal(clock.completed_steps(), int64_t::from(0), "transition reset clears completed counters")
+  test::is_false(clock.is_paused(), "reset clears pause")
+  gate.reset_latches()
+
+  mut clear_input = orquium::InputSnapshot()
+  clear_input.set_viewport(320, 180)
+  clear_input.set_focus( true)
+  gate.begin_frame(clear_input, claims, false)
+  test::is_false(gate.gameplay_input().is_key_down(orquium::key_d), "held key removed after transition reset")
+
+main = -> void
+  test_entity_reuse_cleanup_and_stale_commands()
+  test_asset_release_during_active_frame()
+  test_transition_clock_reset_and_ui_claims()

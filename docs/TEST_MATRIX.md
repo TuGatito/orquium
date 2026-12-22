@@ -417,6 +417,41 @@ pengu check src/main.pengu
 pengu fmt --check src
 ```
 
+## 3i. F8 final adversarial and release-candidate verification (current)
+
+| File / check | Covers |
+|---|---|
+| `tests/final_adversarial.test.pengu` | Entity reuse cleanup/stale despawn commands; asset release during active frame, late completion/double release/stale ack/new generation; modal/UI claims and transition clock/latch reset |
+| Full suite | Root 28 tests, headless 2, kit 2, raylib 4, Tesela 5, reference app 1, JS target checks (28 root + 2 headless + 2 kit), all display smokes, template compile/format/audit |
+| Benchmarks | Fresh F8 measurements for pools, registry, queue/events, frames, scene/Pong, 3D sort and kit overlay archived in `benchmarks/RESULTS.md` |
+| Audits/docs | All package audits, `pengu doc` API reference `docs/API.md`, contract/purity/limits/versioning reports |
+
+F8 release-candidate commands:
+
+```sh
+pengu check src/lib.pengu
+pengu test tests
+pengu fmt --check src tests benchmarks examples
+pengu doc --out docs/API.md --force
+pengu audit
+
+cd packages/headless && pengu check src/lib.pengu && pengu test tests && pengu fmt --check src tests && pengu audit
+cd ../kit && pengu check src/lib.pengu && pengu test tests && pengu fmt --check src tests examples benchmarks && pengu audit
+
+cd ../../adapters/raylib && pengu check src/lib.pengu && pengu test tests && pengu fmt --check src native tests examples && pengu audit
+cd ../tesela && pengu check src/lib.pengu && pengu test tests && pengu fmt --check src tests examples && pengu audit
+cd examples/app && pengu test tests && pengu build src/main.pengu && pengu build src/smoke.pengu
+
+cd ../../../../adapters/raylib/examples/quickstart && pengu check src/main.pengu && pengu build src/main.pengu && pengu build src/smoke.pengu
+cd ../vertical_3d && pengu check src/main.pengu && pengu build src/main.pengu && pengu build src/smoke.pengu
+cd ../../../../templates/game && pengu check src/main.pengu && pengu fmt --check src
+```
+
+With a display/audio device, run the Pong, quickstart, vertical 3D and Tesela
+reference app smokes. Pure target JS syntax checks are run per pure test file
+with `pengu check --target js <file>`; native adapters/window smoke remain
+native C++ only by design.
+
 ## 4. Required commands at each phase gate
 
 ```sh

@@ -10,11 +10,37 @@ as raylib can execute without leaking into gameplay code.
 
 ## Status
 
-F7 is implemented. The pure core provides entity identity, a generational
-registry, typed sparse-set component pools, command queues and event logs,
-deterministic seeded randomness, app-held diagnostics, deterministic
-fixed-step timing, 2D/3D math, neutral input snapshots and action maps, UI
-input claims and gating, generational asset handles, ordered draw/audio
+## Installation
+
+Use the core package directly from a PenguScript package manifest pinned to a
+release commit/tag, and commit your lock:
+
+```sh
+# from your application package
+pengu add https://github.com/TuGatito/orquium --ref <v1.0.0-commit-or-tag>
+pengu install
+```
+
+Inside this repository for development:
+
+```sh
+pengu install --frozen          # root core (no external deps)
+cd packages/headless && pengu install --frozen
+cd ../kit && pengu install --frozen
+cd ../../adapters/raylib && pengu install --frozen
+cd ../tesela && pengu install --frozen
+```
+
+Pure game logic should import only `orquium` (plus optional pure headless/kit
+packages when wanted). Only backend entry points import `orquium-raylib` or
+UI/backend adapters. See `docs/QUICKSTART.md` and `templates/game/`.
+
+
+**v1.0.0 release candidate (F8 complete).** The pure core provides entity
+identity, a generational registry, typed sparse-set component pools, command
+queues and event logs, deterministic seeded randomness, app-held diagnostics,
+deterministic fixed-step timing, 2D/3D math, neutral input snapshots and action
+maps, UI input claims and gating, generational asset handles, ordered draw/audio
 command contracts, 3D material tiers/capabilities/ordering and frame output.
 Reference scenes, Pong replay, an application screen state machine,
 versioned CRUD/save migration and the headless vertical 3D scene live in
@@ -26,13 +52,14 @@ InputSnapshot to FrameInput translation, UiClaims extraction, Tesela render to
 DrawList translation, a persistent UI layer with queued intents, and pure
 data-backed text metrics; its executable reference app combines Menu, Play
 HUD, Records CRUD/modal/save and Settings over raylib, and the F6 vertical 3D
-raylib example adds a Tesela HUD. F7 adds the public pure `orquium-headless`
-simulated host package (scripted input, controlled time, asset event scripts,
-frame recording and run comparison), the optional pure `orquium-kit` package
-(Velocity2D, sprite renderer, sprite animation, visual interpolation, tweens,
-follow camera, collision helpers and explicit systems), a readable quick-start
-scene with raylib executable smoke, and a documented project template under
-`templates/game/`. See `CHANGELOG.md`.
+raylib example adds a Tesela HUD. The public pure `orquium-headless` package
+provides scripted input, controlled time, asset event scripts, frame recording
+and run comparison; `orquium-kit` provides common 2D components/systems,
+quick-start scene and raylib smoke; `templates/game/` documents a complete
+project skeleton. F8 adds final contract/purity/performance/adversarial audit,
+generated API reference, known-limitations and versioning policies. See
+`CHANGELOG.md`, `docs/AUDIT.md` and `docs/KNOWN_LIMITATIONS.md`. This candidate
+is not published to a registry without explicit approval.
 
 ## Principles
 
@@ -271,6 +298,9 @@ pengu run benchmarks/render_3d_sort.pengu
 - [Headless host](docs/HEADLESS.md), [kit](docs/KIT.md) and
   [quick start](docs/QUICKSTART.md) — F7 public packages, quick-start scene,
   raylib runner and project template guide.
+- [Final audit report](docs/AUDIT.md), [known limitations](docs/KNOWN_LIMITATIONS.md),
+  [versioning and publication policy](docs/VERSIONING.md) and generated
+  [API reference](docs/API.md) — F8 release-candidate review and limits.
 - [Language notes](docs/LANGUAGE_NOTES.md) — verified compiler behavior and
   workarounds that shape the design.
 - [Architecture decisions](docs/ADR/README.md) — package organization and text

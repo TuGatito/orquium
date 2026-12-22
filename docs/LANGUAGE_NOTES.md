@@ -707,3 +707,39 @@ conflicting same-repo references.
 each package's `pengu test tests` self-contained. Root core tests do not
 import these optional packages; headless integration tests import the kit
 example relatively and resolve core through the headless package dependency.
+
+
+## 19. F8 final audit and template findings
+
+### 19.1 Match pattern binding names share generated C++ scopes
+
+Extra local declarations inside an omen `match` branch can collide with
+payload bindings from another branch in generated C++ scope (for example a
+local `entity` declared in a `Spawn` branch resolved to the `Despawn(entity)`
+binding and failed C++ compilation as undeclared). Give payload bindings and
+branch locals distinct descriptive names (`despawn_target`, `spawned_entity`)
+when multiple branches are present.
+
+### 19.2 Branch result typing requires a void statement in effect-only branches
+
+An effect-only `if`/`match` branch ending in a function that returns `bool`
+has type `bool`; the other branch is `void`, producing E0501. End the effect
+branch with a local binding/assignment or call the cleanup helper through a
+local assignment so every branch is void.
+
+### 19.3 `pengu doc` output shape
+
+`pengu doc --out <path> --force` writes a single generated document for the
+package (with all source files/modules) and uses a Spanish generated header.
+The pinned toolchain discards `--` symbol comments from its AST, so generated
+module summaries come from file header comments while detailed docs remain in
+source and Markdown guides. Commit the generated output as `docs/API.md` and
+regenerate it when public surface/version changes.
+
+### 19.4 Test helper snapshots and UI claims
+
+Core UI tests use `UiClaims.add_pointer_region(PointerClaim(...))`,
+`capture_keyboard`, `set_modal` and `InputGate.begin_frame(raw, claims,
+modal_override)`; creating a raw snapshot requires declaring it mutable before
+calling setters, and handle-code arithmetic tests must use a code outside the
+current record table (a nearby `+1` may equal another live slot's handle).
