@@ -10,22 +10,24 @@ as raylib can execute without leaking into gameplay code.
 
 ## Status
 
-F5 is implemented. The pure core provides entity identity, a generational
+F6 is implemented. The pure core provides entity identity, a generational
 registry, typed sparse-set component pools, command queues and event logs,
 deterministic seeded randomness, app-held diagnostics, deterministic
 fixed-step timing, 2D/3D math, neutral input snapshots and action maps, UI
 input claims and gating, generational asset handles, ordered draw/audio
-command contracts and frame output. Reference scenes, Pong replay, an
-application screen state machine and versioned CRUD/save migration live in
+command contracts, 3D material tiers/capabilities/ordering and frame output.
+Reference scenes, Pong replay, an application screen state machine,
+versioned CRUD/save migration and the headless vertical 3D scene live in
 `examples/`. The `orquium-raylib` adapter package in `adapters/raylib/`
-executes the neutral contracts on a real window, 2D renderer, asset loader and
-audio device. The pure `orquium-tesela` bridge in `adapters/tesela/` provides
+executes the neutral contracts on a real window, 2D/3D renderer with basic-lit
+materials and lights, asset loader, spatial audio with crossfade and an audio
+device. The pure `orquium-tesela` bridge in `adapters/tesela/` provides
 InputSnapshot to FrameInput translation, UiClaims extraction, Tesela render to
 DrawList translation, a persistent UI layer with queued intents, and pure
 data-backed text metrics; its executable reference app combines Menu, Play
-HUD, Records CRUD/modal/save and Settings over raylib. 3D execution and
-optional ergonomic/headless packages arrive in later phases. See
-`CHANGELOG.md`.
+HUD, Records CRUD/modal/save and Settings over raylib, and the F6 vertical 3D
+raylib example adds a Tesela HUD. Optional ergonomic/headless packages arrive
+in later phases. See `CHANGELOG.md`.
 
 ## Principles
 
@@ -88,6 +90,7 @@ src/ui.pengu          UiClaims, PointerClaim, CursorRequest
 src/input.pengu       InputSnapshot, InputMap, InputGate and input codes
 src/assets.pengu      Typed handles and AssetTable
 src/draw.pengu        DrawList, DrawCommand and payloads
+src/render3d.pengu    Material tiers/library, 3D capabilities and submission ordering
 src/audio.pengu       AudioFrame, AudioCommand and payloads
 src/frame.pengu       FrameOutput, HostRequest, HostCapabilities, diagnostics
 src/rng.pengu         Deterministic seeded Rng
@@ -99,8 +102,8 @@ tests/support/        Internal test-host helpers
 tests/spikes/         F0 viability programs kept as regression evidence
 docs/                 Contracts, language notes, decisions and test matrix
 benchmarks/           Benchmark programs, results and reporting rules
-adapters/raylib/      F4 C++-backed raylib host adapter, pure tests, Pong and smoke
-adapters/tesela/      F5 pure Tesela bridge, tests and cross-backend reference app
+adapters/raylib/      C++-backed raylib host adapter, pure tests, Pong, 3D vertical example and smoke
+adapters/tesela/      pure Tesela bridge, tests and cross-backend reference app
 ```
 
 ## Quick example
@@ -175,6 +178,13 @@ pengu build examples/pong/main.pengu
 pengu audit
 # with a display and audio device:
 DISPLAY=:0 pengu run examples/pong/smoke.pengu
+
+cd examples/vertical_3d
+pengu install --frozen
+pengu build src/main.pengu
+pengu build src/smoke.pengu
+# with a display and audio device:
+DISPLAY=:0 pengu run src/smoke.pengu
 ```
 
 Tesela integration verification:
@@ -202,6 +212,7 @@ pengu run benchmarks/entity_registry.pengu
 pengu run benchmarks/flow.pengu
 pengu run benchmarks/frame_primitives.pengu
 pengu run benchmarks/scene_loop.pengu
+pengu run benchmarks/render_3d_sort.pengu
 ```
 
 ## Documentation
@@ -211,8 +222,9 @@ pengu run benchmarks/scene_loop.pengu
 - [Frame contract](docs/FRAME_CONTRACT.md) — ordered responsibilities for input,
   fixed steps, transitions, UI and presentation.
 - [Input](docs/INPUT.md), [UI arbitration](docs/UI_ARBITRATION.md),
-  [render](docs/RENDER_CONTRACT.md), [assets](docs/ASSETS.md) and
-  [audio](docs/AUDIO.md) — neutral contract guides.
+  [render](docs/RENDER_CONTRACT.md), [3D render](docs/RENDER_3D.md),
+  [assets](docs/ASSETS.md), [audio](docs/AUDIO.md) and
+  [capabilities](docs/CAPABILITIES.md) — neutral contract guides.
 - [Scenes](docs/SCENES.md), [save](docs/SAVE.md) and
   [diagnostics](docs/DIAGNOSTICS.md) — F3 patterns and reference models.
 - [Language notes](docs/LANGUAGE_NOTES.md) — verified compiler behavior and

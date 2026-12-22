@@ -607,3 +607,50 @@ app therefore imports the in-repository adapter sources by relative path while
 declaring only the pinned `orquium`, `tesela` and raylib packages. The pure
 `orquium-tesela` package and reference app depend on the same pinned core
 commit as the F4 adapter's core dependency.
+
+## 17. F6 3D adapter and audio findings
+
+### 17.1 Same short-name types across dependency realms
+
+The raylib safe wrappers expose `MaterialHandle`/`ShaderHandle` with the same
+short names as the pure core. Calling wrapper methods inside a module that
+imports both realms can resolve the method receiver to the wrong rune
+(E0506-style errors). Keep a dedicated helper module/realm
+(`adapters/raylib/native/raylib_wrapper_support.pengu`) that imports only the
+wrapper realm and exposes small top-level functions such as
+`material_set_shader` and `shader_set_location`; the executor calls those
+functions instead of methods on ambiguous values.
+
+### 17.2 Private core handles still need placeholder construction
+
+Core handle constructors are private, so tests/examples outside the core realm
+cannot write `TextureHandle()` or `ShaderHandle()`. For portable default
+placeholders obtain an invalid handle from another public core value (for
+example `SpriteDrawCommand().texture`) or from `MaterialProperties()` defaults;
+adapter code requests real handles through `AssetTable`.
+
+### 17.3 3D view blocks are consumed up to push_end_view
+
+The raylib executor scans forward from a `view_3d` command until it finds a
+matching `push_end_view` (or the end of the draw list), collecting lights and
+mesh commands. Any 2D/UI command placed before `push_end_view` is consumed as
+part of the 3D block and skipped. Always emit `push_end_view` after 3D
+geometry and before extracting HUD/UI commands.
+
+### 17.4 Do not mix relative core imports with a git core dependency
+
+A standalone example package that depends on `orquium` by git ref must import
+core modules through the dependency (`orquium/src/lib`,
+`orquium/examples/...`). Importing the same repository sources by relative path
+creates duplicate declarations of realm `orquium` types, causing duplicate
+runes/type mismatches. Relative imports are only appropriate for sibling
+in-repository adapter packages without a conflicting git declaration (as in
+the F5 reference app pattern).
+
+### 17.5 Raw 3D resources require active window context
+
+raylib shader compilation and mesh upload need an active GL context; the
+`load_shared_material` and shader-profile loaders therefore execute inside the
+asset request processing step after the window is open. Destroying the
+`RaylibHost`/handles after the window still exists releases VAOs and shader
+programs cleanly; the vertical smoke log confirms unload order.

@@ -9,6 +9,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- F6 portable 3D contract: `Transform3D.matrix()`, viewport-aware 3D views, DrawList sort-identity accessors, `MaterialTier`/`MaterialProperties`/`MaterialLibrary`, `Render3DCapabilities`, opaque/transparent pass classification, deterministic `Render3DSubmission` ordering, and `src/render3d.pengu` imported by the core entry point.
+- F6 neutral audio extensions: `MusicCrossfadeCommand`/`AudioFrame.crossfade_music`, listener/spatial attenuation and stereo-pan helpers, and updated audio contract tests.
+- F6 raylib 3D executor and asset support: generated primitive meshes, material slots, portable shader profile descriptors, embedded basic-lit GLSL shader, directional/point/spot lights up to four per view, instancing up to 256 transforms, viewport/matrix override, emissive/double-sided/depth-write flags, capability rejection diagnostics, spatial audio listener/attenuation/panning, music crossfades and updated host/render capabilities.
+- F6 pure headless vertical 3D scene (`examples/vertical_3d/`) and executable raylib + Tesela HUD example (`adapters/raylib/examples/vertical_3d/`) with real mesh/shader/audio assets, controls, smoke test and manual verification checklist.
+- F6 3D math, render-contract, ordering and audio tests; deterministic 3D submission-sort benchmark; documentation in `docs/RENDER_3D.md` and `docs/CAPABILITIES.md`, plus updated render/audio/design/language/test-matrix/adapter guides.
 - F5 pure `orquium-tesela` package under `adapters/tesela/` with pinned `orquium` and Tesela dependencies and lock: InputSnapshot-to-FrameInput bridge, UiClaims extraction with clipped pointer regions/capture policy/modal detection, render-command translation to DrawList, persistent UI layer with queued intents/screen reset, and pure data-backed text metrics with explicit fallback policy.
 - F5 data-backed text measurer closure and `extract_font_metrics` in the raylib adapter, extracting real glyph advances and vertical metrics from the loaded font; raylib smoke test verifies real loaded-font metrics.
 - F5 executable raylib reference app under `adapters/tesela/examples/app/` with Menu, Play HUD and world-click scoring, Records CRUD form/list/modal/versioned JSON save, Settings, keyboard/pointer/resize navigation and display smoke script.

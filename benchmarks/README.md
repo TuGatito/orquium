@@ -37,6 +37,7 @@ added starting in F1.
 | Fixed clock, input gate and assets | F2 (`benchmarks/frame_primitives.pengu`) | Clock frames, gate begin/latch/fixed-step, asset request/complete/release/acknowledge cycles | Time per frame/cycle |
 | Scene loop | `scene_loop.pengu` (F3) | Large lifecycle spawn, Pong fixed steps/extraction, queued command apply and event publish | Minimum and mean nanoseconds per operation |
 | Draw list | F2 (`benchmarks/frame_primitives.pengu`) | Append rectangles, stable sort 1k/5k commands | Time per command |
+| 3D submission sort | `render_3d_sort.pengu` (F6) | Deterministic opaque/transparent submission sort for 1k and 5k commands | Minimum and mean nanoseconds per submission |
 | Kit overlay | F7 | Same workload through core and through kit | Relative time |
 
 Adapter benchmarks are reported in their own packages because they depend on
@@ -54,6 +55,7 @@ benchmarks/
   flow.pengu               F1 queue and event log benchmark
   frame_primitives.pengu   F2 clock, input, draw and asset benchmark
   scene_loop.pengu         F3 scene, Pong replay, command and event benchmark
+  render_3d_sort.pengu     F6 deterministic 3D submission ordering benchmark
   support/                 shared measurement reporting helper
 ```
 
@@ -65,6 +67,7 @@ pengu run benchmarks/entity_registry.pengu
 pengu run benchmarks/flow.pengu
 pengu run benchmarks/frame_primitives.pengu
 pengu run benchmarks/scene_loop.pengu
+pengu run benchmarks/render_3d_sort.pengu
 ```
 
 A benchmark program imports core modules through the package and prints
@@ -77,6 +80,7 @@ checksum so timed work is consumed rather than optimized away.
   `benchmarks/RESULTS.md`.
 - F2 adds clock, input, assets and draw-list baselines.
 - F3 adds scene-loop baselines on the reference machine.
+- F6 adds deterministic 3D submission sorting baselines.
 - Each phase gate records new results before the changelog and commit.
 - Benchmark baselines are informational unless a phase explicitly defines a
   target (for example O(1) amortized behavior, which is verified by scaling

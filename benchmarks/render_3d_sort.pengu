@@ -1,0 +1,52 @@
+-- F6 benchmark for deterministic 3D submission ordering across opaque and
+-- transparent passes.
+
+invoke "std/time"
+invoke "std/io"
+invoke "../src/lib" as orquium
+invoke "./support/measurement" as measurement
+
+build_submission_template = (submission_count: int, mesh: orquium::MeshHandle, opaque_material: orquium::MaterialHandle, transparent_material: orquium::MaterialHandle) -> vector<orquium::Render3DSubmission>
+  mut submissions: vector<orquium::Render3DSubmission> = []
+  mut index: int = 0
+  while index < submission_count
+    use_transparent = index % 5 == 0
+    mut material = opaque_material
+    if use_transparent
+      material = transparent_material
+    depth = float::from((index * 37) % 97) * 0.1
+    layer = index % 3
+    transform = orquium::Transform3D(orquium::Vector3(depth, 0.0, float::from(index % 17)), orquium::Quaternion(), orquium::Vector3(1.0, 1.0, 1.0))
+    submissions.push(orquium::Render3DSubmission(mesh, material, transform, layer, depth, false, 0, size_t::from(0), size_t::from(0), int64_t::from(index)))
+    index = index + 1
+  submissions
+
+measure_render_3d_sort = (submission_count: int, sample_count: size_t) -> int64_t
+  mut assets = orquium::AssetTable()
+  mesh = assets.request_mesh("primitive:cube").value()
+  opaque_material = assets.request_material("material:opaque").value()
+  transparent_material = assets.request_material("material:glass").value()
+  mut library = orquium::MaterialLibrary()
+  library.set(opaque_material, orquium::MaterialProperties(orquium::material_tier_lit_basic, orquium::Color(), orquium::Color(0.0, 0.0, 0.0, 1.0), 0.0, 0.5, 1.0))
+  library.set(transparent_material, orquium::MaterialProperties(orquium::material_tier_unlit, orquium::Color(), orquium::Color(0.0, 0.0, 0.0, 1.0), 0.0, 0.2, 0.4))
+  template_submissions = build_submission_template(submission_count, mesh, opaque_material, transparent_material)
+  mut samples: vector<int64_t> = []
+  mut checksum: int64_t = 0
+  mut sample_index: size_t = 0
+  while sample_index < sample_count
+    mut submissions = template_submissions
+    start: int64_t = time::monotonic_nanos()
+    orquium::sort_render_3d_submissions( mut submissions, library)
+    elapsed: int64_t = time::monotonic_nanos() - start
+    samples.push(elapsed)
+    checksum = checksum + submissions[0].sequence + submissions[#submissions - size_t::from(1)].sequence
+    sample_index = sample_index + size_t::from(1)
+  measurement::report_metric("render_3d_submission_sort", size_t::from(submission_count), samples)
+  checksum
+
+main = -> void
+  mut checksum: int64_t = 0
+  samples = size_t::from(5)
+  checksum = checksum + measure_render_3d_sort(1000, samples)
+  checksum = checksum + measure_render_3d_sort(5000, samples)
+  io::println("render_3d_sort_checksum #{checksum}")

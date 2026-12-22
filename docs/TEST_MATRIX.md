@@ -338,6 +338,39 @@ pengu fmt --check src tests examples
 pengu audit
 ```
 
+## 3g. F6 3D render and audio tests (current)
+
+Root pure tests:
+
+| File | Covers |
+|---|---|
+| `tests/math_3d.test.pengu` | Vector3 math, quaternion rotation, transform composition, model matrix, Camera3D view/projection and orthographic corners |
+| `tests/render_3d_contract.test.pengu` | Material tiers/library/properties, capability masks/limits, opaque/transparent ordering and stable tie-breaks, viewport payload, 3D asset lifecycle |
+| `tests/audio_contract.test.pengu` | All audio commands including crossfade, listener/spatial payloads, neutral attenuation/pan contract |
+| `tests/vertical_3d.test.pengu` | Pure orbit camera/state, vertical scene draw extraction counts, deterministic 3D ordering, listener/spatial audio and capability rejections |
+
+Root benchmark: `pengu run benchmarks/render_3d_sort.pengu` records deterministic
+submission sort for 1,000 and 5,000 submissions (see `benchmarks/RESULTS.md`).
+
+Raylib adapter pure tests (4 files) now cover 3D preflight capability matching
+and rejection, mesh/material/shader asset lifecycle, spatial/crossfade audio
+preflight and declared `HostCapabilities`/`Render3DCapabilities`.
+
+Raylib vertical example smoke:
+
+```sh
+cd adapters/raylib/examples/vertical_3d
+pengu install --frozen
+pengu build src/main.pengu
+pengu build src/smoke.pengu
+DISPLAY=:0 pengu run src/smoke.pengu
+```
+
+The smoke loads generated meshes, material slots, `profile:basic_lit`, the
+torch sound and Tesela HUD, runs six frames and asserts zero skipped draw/audio
+commands, spatial commands and ready assets. Manual verification steps are in
+`adapters/raylib/examples/vertical_3d/README.md`.
+
 ## 4. Required commands at each phase gate
 
 ```sh

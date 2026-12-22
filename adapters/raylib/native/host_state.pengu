@@ -24,6 +24,12 @@ rune AudioVoiceState
   active: bool
   paused: bool
   stopping: bool
+  spatial: bool
+  spatial_position_x: double
+  spatial_position_y: double
+  spatial_position_z: double
+  minimum_distance: double
+  maximum_distance: double
 
   constructor()
     @handle_code = int64_t::from(0)
@@ -36,6 +42,12 @@ rune AudioVoiceState
     @active = false
     @paused = false
     @stopping = false
+    @spatial = false
+    @spatial_position_x = 0.0
+    @spatial_position_y = 0.0
+    @spatial_position_z = 0.0
+    @minimum_distance = 1.0
+    @maximum_distance = 30.0
 
 -- Linear fade over a number of seconds for a bus, sound or music voice.
 rune AudioFadeState
@@ -65,6 +77,11 @@ rune RaylibHost
   private sounds: map<int64_t, raylib_raw::Sound>
   private music_streams: map<int64_t, raylib_raw::Music>
   private render_targets: map<int64_t, raylib_raw::RenderTexture>
+  private meshes: map<int64_t, penguray::MeshHandle>
+  private materials: map<int64_t, penguray::MaterialHandle>
+  private shaders: map<int64_t, penguray::ShaderHandle>
+  private shader_profiles: map<int64_t, int>
+  private lighting_shaders: map<int, penguray::ShaderHandle>
   private default_fonts: map<int64_t, raylib_raw::Font>
   private bus_volumes: map<int, double>
   private audio_voices: vector<AudioVoiceState>
@@ -73,6 +90,9 @@ rune RaylibHost
   private configured_render_target_width: int
   private configured_render_target_height: int
   private configured_maximum_voice_count: int
+  private listener_position: orquium::Vector3
+  private listener_forward: orquium::Vector3
+  private listener_up: orquium::Vector3
 
   constructor()
     @textures = map<int64_t, raylib_raw::Texture>{}
@@ -80,6 +100,11 @@ rune RaylibHost
     @sounds = map<int64_t, raylib_raw::Sound>{}
     @music_streams = map<int64_t, raylib_raw::Music>{}
     @render_targets = map<int64_t, raylib_raw::RenderTexture>{}
+    @meshes = map<int64_t, penguray::MeshHandle>{}
+    @materials = map<int64_t, penguray::MaterialHandle>{}
+    @shaders = map<int64_t, penguray::ShaderHandle>{}
+    @shader_profiles = map<int64_t, int>{}
+    @lighting_shaders = map<int, penguray::ShaderHandle>{}
     @default_fonts = map<int64_t, raylib_raw::Font>{}
     @bus_volumes = map<int, double>{}
     @audio_voices = []
@@ -88,6 +113,9 @@ rune RaylibHost
     @configured_render_target_width = 320
     @configured_render_target_height = 180
     @configured_maximum_voice_count = 32
+    @listener_position = orquium::Vector3(0.0, 0.0, 0.0)
+    @listener_forward = orquium::Vector3(0.0, 0.0, -1.0)
+    @listener_up = orquium::Vector3(0.0, 1.0, 0.0)
 
   destructor
     unsafe

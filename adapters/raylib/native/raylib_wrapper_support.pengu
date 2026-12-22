@@ -1,0 +1,31 @@
+-- Wrapper functions isolating safe penguray shader and material methods from
+-- same-short-name handle collisions with the pure core asset handles.
+
+realm orquium_raylib
+
+invoke "raylib/src/penguray" as ray
+invoke "raylib/native/raylib.d" as raylib_raw
+
+shader_location = (shader: ray::ShaderHandle, name: string) -> int
+  shader.location(name)
+
+shader_set_int = (shader: ray::ShaderHandle, location: int, value: int) -> void
+  shader.set_int(location, value)
+
+shader_set_float = (shader: ray::ShaderHandle, location: int, value: float) -> void
+  shader.set_float(location, value)
+
+shader_set_vec3 = (shader: ray::ShaderHandle, location: int, value: raylib_raw::Vector3) -> void
+  shader.set_vec3(location, value)
+
+shader_set_vec4 = (shader: ray::ShaderHandle, location: int, value: raylib_raw::Vector4) -> void
+  shader.set_vec4(location, value)
+
+material_set_shader = ( mut material: ray::MaterialHandle, shader: ray::ShaderHandle) -> void
+  material.set_shader(shader)
+
+material_set_color = ( mut material: ray::MaterialHandle, map_type: int, color: raylib_raw::Color) -> void
+  material.set_color(map_type, color)
+
+material_set_value = ( mut material: ray::MaterialHandle, map_type: int, value: float) -> void
+  material.set_value(map_type, value)

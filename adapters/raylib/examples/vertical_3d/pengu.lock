@@ -1,0 +1,36 @@
+lock_version = 1
+manifest = "sha256:fa6a86ff7c4605272d37a1e0dd908039b9de20b15e45871258799b20e57f53f7"
+
+[root.requires]
+orquium = "https://github.com/TuGatito/orquium#7c9f8f7f21a5bb95eb50b4488996dd66d72d9307:."
+raylib = "https://github.com/TuGatito/raylib-penguscript#77547f8cb97845422b6913650b0f1ae64d692d95:."
+tesela = "https://github.com/TuGatito/tesela#651c92718c03791661c2ef8ecc113deb4fb068f5:."
+
+[root.dev-requires]
+
+[packages."https://github.com/TuGatito/orquium#7c9f8f7f21a5bb95eb50b4488996dd66d72d9307:."]
+name = "orquium"
+source = "https://github.com/TuGatito/orquium"
+ref = "7c9f8f7"
+commit = "7c9f8f7f21a5bb95eb50b4488996dd66d72d9307"
+subpath = "."
+checksum = "sha256:25b217e32f669794031d55a90448cddc9e5ee6ae368ad7f8fe405c6345457e35"
+kind = "pengu"
+
+[packages."https://github.com/TuGatito/raylib-penguscript#77547f8cb97845422b6913650b0f1ae64d692d95:."]
+name = "raylib-penguscript"
+source = "https://github.com/TuGatito/raylib-penguscript"
+ref = "77547f8cb97845422b6913650b0f1ae64d692d95"
+commit = "77547f8cb97845422b6913650b0f1ae64d692d95"
+subpath = "."
+checksum = "sha256:3b951993e9f35ef26ee49999afd5ffadb66fb35a3f9c7837743198c8aeb6d7b8"
+kind = "cpp"
+
+[packages."https://github.com/TuGatito/tesela#651c92718c03791661c2ef8ecc113deb4fb068f5:."]
+name = "tesela"
+source = "https://github.com/TuGatito/tesela"
+ref = "651c927"
+commit = "651c92718c03791661c2ef8ecc113deb4fb068f5"
+subpath = "."
+checksum = "sha256:a28c85472e3d58a53c20137769b3863c9cbcacfa5ae282884d8ec8e62c368062"
+kind = "pengu"

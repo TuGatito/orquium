@@ -6,8 +6,10 @@ invoke "orquium/src/lib" as orquium
 invoke "../src/lib" as adapter
 
 test_request_validation = -> void
-  mesh_request = orquium::AssetRequest(orquium::asset_kind_mesh, int64_t::from(1), "meshes/cube")
-  test::is_true(#adapter::asset_request_error(mesh_request) > 0, "mesh kind is unsupported in F4")
+  mesh_request = orquium::AssetRequest(orquium::asset_kind_mesh, int64_t::from(1), "primitive:cube")
+  test::equal(#adapter::asset_request_error(mesh_request), 0, "mesh primitive request is supported in F6")
+  shader_request = orquium::AssetRequest(orquium::asset_kind_shader, int64_t::from(1), "profile:basic_lit")
+  test::equal(#adapter::asset_request_error(shader_request), 0, "shader profile request is supported in F6")
   empty_request = orquium::AssetRequest(orquium::asset_kind_texture, int64_t::from(1), "")
   test::is_true(#adapter::asset_request_error(empty_request) > 0, "empty key is rejected")
   texture_request = orquium::AssetRequest(orquium::asset_kind_texture, int64_t::from(1), "textures/ok")

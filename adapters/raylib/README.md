@@ -24,16 +24,18 @@ window type.
 - raylib handles are stored only in `RaylibHost` and are never exposed in
   public contracts. Game commands carry generational Orquium handles that are
   validated against the authoritative `AssetTable` before use.
-- Unsupported 3D commands and invalid assets are skipped with
-  `FrameDiagnostics` counters instead of causing panics or mutating gameplay
-  state.
+- Unsupported 3D commands, capability-rejected options and invalid assets are
+  skipped with `FrameDiagnostics` counters instead of causing panics or
+  mutating gameplay state. The F6 3D executor uses an embedded GLSL 330
+  basic-lit shader; this is the only custom shader source in the adapter and
+  does not expose arbitrary shader execution to games.
 
 ## Installation
 
 From a backend application package:
 
 ```sh
-pengu add https://github.com/TuGatito/orquium --ref ab90583
+pengu add https://github.com/TuGatito/orquium --ref 7c9f8f7
 pengu add https://github.com/TuGatito/raylib-penguscript --ref 77547f8cb97845422b6913650b0f1ae64d692d95
 ```
 
@@ -85,6 +87,31 @@ Recommended per-frame order (matching `docs/FRAME_CONTRACT.md`):
 9. After presentation, acknowledge queued releases with
    `apply_asset_releases(...)`.
 
+For 3D frames, call
+`render_frame_with_materials(mut adapter_host, window, assets, draw_list,
+materials, capabilities, mut diagnostics)` with a core `MaterialLibrary` and
+`raylib_render_3d_capabilities()`. Close every 3D view block with
+`push_end_view` before appending 2D/UI commands. See
+[docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+
+## Running the vertical 3D example
+
+From `adapters/raylib/examples/vertical_3d`:
+
+```sh
+pengu install --frozen
+pengu build src/main.pengu
+pengu build src/smoke.pengu
+DISPLAY=:0 pengu run src/smoke.pengu
+DISPLAY=:0 pengu run src/main.pengu
+```
+
+The example combines generated primitive meshes, a `profile:basic_lit` shader
+profile, lit and transparent materials, directional/point lights, spatial
+torch audio, a Tesela HUD and the raylib 3D executor. Controls: `A`/`D` or
+Left/Right orbit, `W`/`S` zoom, `Esc` or HUD **Quit** button closes. Manual
+verification details are in `examples/vertical_3d/README.md`.
+
 ## Running Pong and the smoke test
 
 From `adapters/raylib`:
@@ -120,6 +147,12 @@ pengu fmt --check src native tests examples
 pengu build examples/pong/main.pengu
 pengu build examples/pong/smoke.pengu
 pengu audit
+
+cd examples/vertical_3d
+pengu install --frozen
+pengu build src/main.pengu
+pengu build src/smoke.pengu
+DISPLAY=:0 pengu run src/smoke.pengu
 ```
 
 The pure tests cover input mapping, color/geometry conversion, draw preflight
@@ -127,25 +160,29 @@ validation, asset lifecycle including retry and stale generations, audio
 preflight, host request interpretation and declared capabilities. Display smoke
 is separate because headless CI may have no X11/Wayland server or audio device.
 
-## Known limitations in F4
+## Known limitations in F6
 
-- 3D render execution, meshes, materials and shaders are declared by the core
-  contract but skipped by this adapter with diagnostics; light execution is
-  deferred to F6.
-- Asset requests supported in F4: texture, font, sound, music and render target.
-  Other kinds return failed completions. Loading is main-thread and
-  stage-based, not a background worker.
+- 3D execution supports unlit and basic-lit tiers, directional/point/spot
+  lights (up to four per view), instancing (up to 256 transforms), viewport,
+  emissive, double-sided and depth-write flags. Custom shaders, shadows,
+  material textures and `push_clear_depth` execution are not supported and are
+  rejected/skipped with diagnostics.
+- Meshes are generated primitives only (`primitive:...` keys); arbitrary model
+  files are not loaded. Material resources are default slots; visual data lives
+  in `MaterialLibrary`. Shader profile keys are descriptors only.
+- Asset requests supported: texture, font, sound, music, render target, mesh,
+  material and shader. Unsupported keys return failed completions. Loading is
+  main-thread and stage-based, not a background worker.
 - Font loading uses the `RaylibHost.font_loading_size` configuration (32 pixels
   by default). Text drawing uses zero extra letter spacing and raylib's
   top-left text anchor. `measure_text` is available for F5 font metrics.
 - Render-target dimensions come from `RaylibHost` configuration (320×180 by
   default), not from the asset key.
 - Audio supports sound/music play, stop, pause, volume, pitch, pan, linear
-  fades, looping and bus volumes. One raylib sound resource is used per loaded
-  sound, so retriggering the same sound restarts that sound rather than
-  creating aliases; maximum voices rejects new sound plays with a diagnostic.
-  Spatial sounds are skipped and listener updates are ignored because spatial
-  audio is declared unsupported.
+  fades, looping, bus volumes, music crossfade, listener pose and spatial
+  attenuation/stereo pan. One raylib sound resource is used per loaded sound,
+  so retriggering the same sound restarts it rather than creating aliases;
+  maximum voices rejects new sound plays with a diagnostic.
 - Cursor visibility/capture and cooperative quit use the neutral host request
   contract. Fullscreen and window resizing are adapter-specific functions
   (`toggle_raylib_fullscreen`, `resize_raylib_window`) pending a future core

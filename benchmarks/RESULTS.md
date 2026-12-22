@@ -184,3 +184,34 @@ scripted input, movement, scoring, neutral draw extraction and event publish
 for 1,000 fixed steps. Command application measures draining 5,000 valid
 queued commands. Event measurement emits 5,000 events and publishes one batch.
 Results are informational for this machine, not pass/fail thresholds.
+
+## F6 — 3D submission ordering baseline
+
+**Environment** (same machine as F2/F3)
+
+- CPU: Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz
+- OS kernel: Linux 7.3.9-300.fc45.x86_64
+- Compiler: PenguScript 0.4.0, pengu toolchain 0.1.0
+- Native C++ compiler: g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+- Samples per metric: 5, no separate warmup
+- Target: native C++
+
+Command:
+
+```sh
+pengu run benchmarks/render_3d_sort.pengu
+```
+
+| Operation | Size | Minimum ns/op | Mean ns/op |
+|---|---:|---:|---:|
+| deterministic 3D submission sort | 1,000 submissions | 11,789.667 | 11,916.086 |
+| deterministic 3D submission sort | 5,000 submissions | 16,730.530 | 17,013.525 |
+
+Checksum: `29585`.
+
+The workload builds a deterministic mix of 20% transparent and 80% opaque
+submissions across three layers with varied depth before each sample, copies
+the template and times only `sort_render_3d_submissions` with a two-material
+`MaterialLibrary`. The stable merge sort separates opaque front-to-back and
+transparent back-to-front passes then applies layer/depth/sequence tie-breaks.
+Results are informational for this machine, not pass/fail thresholds.

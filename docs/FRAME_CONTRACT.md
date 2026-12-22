@@ -493,3 +493,16 @@ requests with `process_host_requests`, and acknowledges releases with
 `apply_asset_releases` after presentation. Asset loading is main-thread and
 stage-based in F4; completions are applied on the next frame rather than
 blocking simulation.
+
+## 11. F6 3D and spatial audio mapping
+
+Frame extraction may append a `clear`, an optional render-target block, one or
+more 3D view blocks terminated by `push_end_view`, and then 2D/UI commands.
+`FrameOutput.draw_commands` carries the ordered `DrawList` unchanged; the
+application passes its `MaterialLibrary` and the adapter's
+`Render3DCapabilities` to the 3D executor. Audio extraction may update the
+listener pose and append spatial sounds or music crossfades alongside existing
+audio commands. All capability checks, asset readiness checks and deferred
+release ordering remain host-side; missing or unsupported features increment
+frame diagnostics instead of altering scene state. See
+[RENDER_3D.md](RENDER_3D.md) and [CAPABILITIES.md](CAPABILITIES.md).

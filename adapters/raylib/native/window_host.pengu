@@ -31,11 +31,15 @@ raylib_frame_delta_seconds = -> double
     delta = raylib_raw::GetFrameTime()
   delta
 
--- Declares F4 adapter capabilities: 32 default voices, no 3D light pipeline,
--- 16384 max texture edge, render targets supported, spatial audio and
--- instancing unsupported. The application can copy this into FrameOutput.
+-- Declares F6 adapter capabilities: 32 default voices, four 3D lights,
+-- 16384 max texture edge, render targets, spatial audio and instancing.
 raylib_capabilities = -> orquium::HostCapabilities
-  orquium::HostCapabilities(32, 0, 16384, true, false, false)
+  orquium::HostCapabilities(32, 4, 16384, true, true, true)
+
+-- Declares the portable 3D feature and limit matrix implemented by the
+-- raylib executor. Custom shaders, shadows and depth clears are rejected.
+raylib_render_3d_capabilities = -> orquium::Render3DCapabilities
+  orquium::Render3DCapabilities(4, 256, 3, true, false, false, true, true, false, true, true, false)
 
 -- Current logical window width in pixels.
 raylib_window_width = (window: penguray::Window) -> int

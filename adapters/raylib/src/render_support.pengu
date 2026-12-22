@@ -36,6 +36,25 @@ raylib_vector2 = (vector: orquium::Vector2) -> raylib_raw::Vector2
 raylib_vector3 = (vector: orquium::Vector3) -> raylib_raw::Vector3
   raylib_raw::Vector3(float::from(vector.x), float::from(vector.y), float::from(vector.z))
 
+raylib_vector4 = (x_value: double, y_value: double, z_value: double, w_value: double) -> raylib_raw::Vector4
+  raylib_raw::Vector4(float::from(x_value), float::from(y_value), float::from(z_value), float::from(w_value))
+
+-- Converts a column-major Orquium matrix to raylib's Matrix field layout.
+raylib_matrix = (matrix: orquium::Matrix4) -> raylib_raw::Matrix
+  entries = matrix.entries
+  raylib_raw::Matrix(float::from(entries[0]), float::from(entries[4]), float::from(entries[8]), float::from(entries[12]), float::from(entries[1]), float::from(entries[5]), float::from(entries[9]), float::from(entries[13]), float::from(entries[2]), float::from(entries[6]), float::from(entries[10]), float::from(entries[14]), float::from(entries[3]), float::from(entries[7]), float::from(entries[11]), float::from(entries[15]))
+
+-- Converts an Orquium camera to raylib's camera value for BeginMode3D. The
+-- executor overwrites raylib's projection with the core near/far planes.
+raylib_camera3d = (camera: orquium::Camera3D) -> raylib_raw::Camera3D
+  field_of_view_degrees = camera.field_of_view_radians * 180.0 / 3.141592653589793
+  raylib_raw::Camera3D(raylib_vector3(camera.position), raylib_vector3(camera.target), raylib_vector3(camera.up), float::from(field_of_view_degrees), 0)
+
+-- Converts a core transform into raylib's matrix through the portable model
+-- matrix.
+raylib_transform = (transform: orquium::Transform3D) -> raylib_raw::Matrix
+  raylib_matrix(transform.matrix())
+
 raylib_rectangle = (rectangle: orquium::Rectangle) -> raylib_raw::Rectangle
   raylib_raw::Rectangle(float::from(rectangle.x), float::from(rectangle.y), float::from(rectangle.width), float::from(rectangle.height))
 
@@ -59,12 +78,16 @@ rune DrawInspection
   skipped_asset_commands: int
   unsupported_3d_commands: int
   malformed_commands: int
+  supported_3d_commands: int
+  capability_rejected_commands: int
 
   constructor()
     @supported_draw_commands = 0
     @skipped_asset_commands = 0
     @unsupported_3d_commands = 0
     @malformed_commands = 0
+    @supported_3d_commands = 0
+    @capability_rejected_commands = 0
 
 enchanting DrawInspection
   mut record_supported = -> void
@@ -79,11 +102,31 @@ enchanting DrawInspection
   mut record_malformed = -> void
     @malformed_commands = @malformed_commands + 1
 
+  mut record_supported_3d = -> void
+    @supported_3d_commands = @supported_3d_commands + 1
+
+  mut record_capability_rejected = -> void
+    @capability_rejected_commands = @capability_rejected_commands + 1
+
+-- True when a material's portable fields are declared supported by the host.
+material_is_supported = (properties: orquium::MaterialProperties, capabilities: orquium::Render3DCapabilities) -> bool
+  if not capabilities.supports_material_tier(properties.tier)
+    return false
+  if properties.has_custom_shader() and not capabilities.custom_shaders_supported
+    return false
+  if properties.has_texture() and not capabilities.material_texture_supported
+    return false
+  if(properties.emissive_color.red > 0.0 or properties.emissive_color.green > 0.0 or properties.emissive_color.blue > 0.0) and not capabilities.material_emissive_supported
+    return false
+  if properties.double_sided and not capabilities.double_sided_supported
+    return false
+  true
+
 -- Classifies every command in a DrawList. 2D commands whose handles are ready
--- are supported; text with handle code 0 uses the host default font. Missing
--- or stale sprite/font/render-target handles are skipped. 3D commands are
--- counted as unsupported in F4 and are not executed.
-inspect_draw_list = (draw_list: orquium::DrawList, assets: orquium::AssetTable) -> DrawInspection
+-- are supported; missing or stale handles are skipped. 3D commands are checked
+-- against declared Render3DCapabilities and MaterialLibrary entries. The
+-- two-argument form treats every 3D command as unsupported.
+inspect_draw_list_with_capabilities = (draw_list: orquium::DrawList, assets: orquium::AssetTable, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities) -> DrawInspection
   mut inspection = DrawInspection()
   mut index: size_t = 0
   while index < draw_list.length()
@@ -131,9 +174,51 @@ inspect_draw_list = (draw_list: orquium::DrawList, assets: orquium::AssetTable) 
           inspection.record_skipped_asset()
       else if command.is_end_render_target()
         inspection.record_supported()
-      else if view3d_option.is_some() or mesh_option.is_some() or instanced_option.is_some() or directional_option.is_some() or point_option.is_some() or spot_option.is_some() or command.is_clear_depth()
-        inspection.record_unsupported_3d()
+      else if view3d_option.is_some()
+        view_command: orquium::View3DDrawCommand = view3d_option.value()
+        if view_command.viewport.is_some() and not capabilities.viewport_supported
+          inspection.record_capability_rejected()
+        else
+          inspection.record_supported_3d()
+      else if directional_option.is_some() or point_option.is_some() or spot_option.is_some()
+        if capabilities.maximum_lights <= 0
+          inspection.record_capability_rejected()
+        else
+          inspection.record_supported_3d()
+      else if mesh_option.is_some()
+        mesh_command: orquium::MeshDrawCommand = mesh_option.value()
+        if not assets.is_ready(mesh_command.mesh.code()) or not assets.is_ready(mesh_command.material.code())
+          inspection.record_skipped_asset()
+        else
+          properties = orquium::submission_properties(orquium::Render3DSubmission(mesh_command.mesh, mesh_command.material), materials)
+          if material_is_supported(properties, capabilities)
+            inspection.record_supported_3d()
+          else
+            inspection.record_capability_rejected()
+      else if instanced_option.is_some()
+        instanced_command: orquium::InstancedMeshDrawCommand = instanced_option.value()
+        if not assets.is_ready(instanced_command.mesh.code()) or not assets.is_ready(instanced_command.material.code())
+          inspection.record_skipped_asset()
+        else if not capabilities.instance_count_supported(int::try_from(#instanced_command.transforms).value_or(0)) or #instanced_command.transforms == 0
+          inspection.record_capability_rejected()
+        else
+          properties = orquium::submission_properties(orquium::Render3DSubmission(instanced_command.mesh, instanced_command.material), materials)
+          if material_is_supported(properties, capabilities)
+            inspection.record_supported_3d()
+          else
+            inspection.record_capability_rejected()
+      else if command.is_clear_depth()
+        if capabilities.depth_clear_supported
+          inspection.record_supported_3d()
+        else
+          inspection.record_capability_rejected()
       else
         inspection.record_malformed()
-    index = index + size_t::from(1)
+    index = index + 1
   inspection
+
+-- Backwards-compatible inspection with no declared 3D capabilities.
+inspect_draw_list = (draw_list: orquium::DrawList, assets: orquium::AssetTable) -> DrawInspection
+  mut materials = orquium::MaterialLibrary()
+  capabilities = orquium::Render3DCapabilities()
+  inspect_draw_list_with_capabilities(draw_list, assets, materials, capabilities)

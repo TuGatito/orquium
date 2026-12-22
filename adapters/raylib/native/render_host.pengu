@@ -9,15 +9,17 @@
 realm orquium_raylib
 
 invoke "orquium/src/lib" as orquium
-invoke "raylib/src/penguray"
+invoke "raylib/src/penguray" as ray
 invoke "raylib/native/raylib.d" as raylib_raw
+invoke "raylib/native/rlgl.d" as rlgl_raw
 invoke "../src/render_support" as render_support
+invoke "../native/raylib_wrapper_support" as raylib_wrapper_support
 invoke "std/math"
 
 to_pixel_int = (value: double) -> int
   int::try_from(math::round(value)).value_or(0)
 
-draw_rectangle_command = (frame_guard: ref<penguray::FrameGuard>, command: orquium::RectangleDrawCommand) -> void
+draw_rectangle_command = (frame_guard: ref<ray::FrameGuard>, command: orquium::RectangleDrawCommand) -> void
   rectangle = render_support::raylib_rectangle(command.rectangle)
   color = render_support::raylib_color(command.color)
   roundness = render_support::raylib_roundness(command.rectangle, command.corner_radius)
@@ -35,7 +37,7 @@ draw_rectangle_command = (frame_guard: ref<penguray::FrameGuard>, command: orqui
     else
       frame_guard.draw_rectangle_lines(rectangle, float::from(thickness), color)
 
-draw_circle_command = (frame_guard: ref<penguray::FrameGuard>, command: orquium::CircleDrawCommand) -> void
+draw_circle_command = (frame_guard: ref<ray::FrameGuard>, command: orquium::CircleDrawCommand) -> void
   if command.radius < 0.0
     return
   center = render_support::raylib_vector2(command.center)
@@ -48,21 +50,197 @@ draw_circle_command = (frame_guard: ref<penguray::FrameGuard>, command: orquium:
       thickness = 1.0
     frame_guard.draw_circle_lines(center, float::from(command.radius), float::from(thickness), color)
 
-draw_line_command = (frame_guard: ref<penguray::FrameGuard>, command: orquium::LineDrawCommand) -> void
+draw_line_command = (frame_guard: ref<ray::FrameGuard>, command: orquium::LineDrawCommand) -> void
   mut thickness = command.thickness
   if thickness <= 0.0
     thickness = 1.0
   frame_guard.draw_line_ex(render_support::raylib_vector2(command.start), render_support::raylib_vector2(command.end), float::from(thickness), render_support::raylib_color(command.color))
 
--- Executes a neutral DrawList inside one window frame. The call opens and
--- presents the frame through FrameGuard; unsupported 3D and invalid asset
--- commands are skipped and counted in diagnostics.
-render_frame = ( mut adapter_host: RaylibHost, window: penguray::Window, assets: orquium::AssetTable, draw_list: orquium::DrawList, mut diagnostics: orquium::FrameDiagnostics) -> void
+-- Collected light value for one 3D view. Kind 0 directional, 1 point, 2 spot.
+rune CollectedLight
+  kind: int
+  position: orquium::Vector3
+  direction: orquium::Vector3
+  color: orquium::Color
+  intensity: double
+  range: double
+  inner_cos: double
+  outer_cos: double
+
+  constructor()
+    @kind = 0
+    @position = orquium::Vector3()
+    @direction = orquium::Vector3(0.0, -1.0, 0.0)
+    @color = orquium::Color(1.0, 1.0, 1.0, 1.0)
+    @intensity = 1.0
+    @range = 10.0
+    @inner_cos = 0.95
+    @outer_cos = 0.85
+
+-- One collected mesh submission record paired by sequence with a portable
+-- Render3DSubmission after sorting.
+rune CollectedMesh
+  sequence: int64_t
+  instanced: bool
+  transforms: vector<orquium::Transform3D>
+
+  constructor()
+    @sequence = int64_t::from(0)
+    @instanced = false
+    @transforms = []
+
+lit_shader_vertex_source = -> string
+  "#version 330\nin vec3 vertexPosition;\nin vec3 vertexNormal;\nin vec4 vertexColor;\nuniform mat4 mvp;\nuniform mat4 matModel;\nout vec3 fragPosition;\nout vec3 fragNormal;\nout vec4 fragColor;\nvoid main()\n{\n  fragPosition = vec3(matModel * vec4(vertexPosition, 1.0));\n  fragNormal = normalize(mat3(matModel) * vertexNormal);\n  fragColor = vertexColor;\n  gl_Position = mvp * vec4(vertexPosition, 1.0);\n}"
+
+lit_shader_fragment_source = -> string
+  "#version 330\nin vec3 fragPosition;\nin vec3 fragNormal;\nin vec4 fragColor;\nuniform vec4 colDiffuse;\nuniform int lightCount;\nuniform float ambientStrength;\nuniform vec3 viewPosition;\nuniform vec3 emissiveColor;\nuniform vec3 lightPositions[4];\nuniform vec3 lightDirections[4];\nuniform vec4 lightColors[4];\nuniform float lightIntensities[4];\nuniform float lightRanges[4];\nuniform float lightInnerCos[4];\nuniform float lightOuterCos[4];\nuniform int lightTypes[4];\nout vec4 finalColor;\nvoid main()\n{\n  vec3 base = colDiffuse.rgb * fragColor.rgb;\n  vec3 normal = normalize(fragNormal);\n  vec3 accum = base * ambientStrength + emissiveColor;\n  for (int i = 0; i < 4; i++)\n  {\n    if (i >= lightCount) break;\n    vec3 lightDirection;\n    float attenuation = 1.0;\n    if (lightTypes[i] == 0)\n    {\n      lightDirection = normalize(-lightDirections[i]);\n    }\n    else\n    {\n      vec3 toLight = lightPositions[i] - fragPosition;\n      float distance = length(toLight);\n      lightDirection = normalize(toLight);\n      float range = max(lightRanges[i], 0.001);\n      float falloff = clamp(1.0 - distance / range, 0.0, 1.0);\n      attenuation = falloff * falloff;\n      if (lightTypes[i] == 2)\n      {\n        float cosAngle = dot(normalize(fragPosition - lightPositions[i]), normalize(lightDirections[i]));\n        attenuation *= smoothstep(lightOuterCos[i], lightInnerCos[i], cosAngle);\n      }\n    }\n    float diffuse = max(dot(normal, lightDirection), 0.0);\n    accum += base * lightColors[i].rgb * lightIntensities[i] * diffuse * attenuation;\n  }\n  finalColor = vec4(accum, colDiffuse.a * fragColor.a);\n}"
+
+ensure_lit_shader = ( mut adapter_host: RaylibHost, window: ray::Window) -> bool
+  existing = adapter_host.lighting_shaders.get(0)
+  if existing.is_some()
+    return true
+  shader = ray::shader_from_memory(window, lit_shader_vertex_source(), lit_shader_fragment_source())
+  adapter_host.lighting_shaders.insert(0, shader)
+  true
+
+configure_lit_shader = (shader: ray::ShaderHandle, lights: vector<CollectedLight>, camera: orquium::Camera3D, light_count: int, ambient_strength: double) -> void
+  count_location = raylib_wrapper_support::shader_location(shader, "lightCount")
+  if count_location >= 0
+    raylib_wrapper_support::shader_set_int(shader, count_location, light_count)
+  ambient_location = raylib_wrapper_support::shader_location(shader, "ambientStrength")
+  if ambient_location >= 0
+    raylib_wrapper_support::shader_set_float(shader, ambient_location, float::from(ambient_strength))
+  view_location = raylib_wrapper_support::shader_location(shader, "viewPosition")
+  if view_location >= 0
+    raylib_wrapper_support::shader_set_vec3(shader, view_location, render_support::raylib_vector3(camera.position))
+  mut slot: int = 0
+  while slot < light_count and slot < 4
+    slot_index = size_t::from(slot)
+    light: CollectedLight = lights[slot_index]
+    position_loc = raylib_wrapper_support::shader_location(shader, "lightPositions[#{slot}]")
+    if position_loc >= 0
+      raylib_wrapper_support::shader_set_vec3(shader, position_loc, render_support::raylib_vector3(light.position))
+    direction_loc = raylib_wrapper_support::shader_location(shader, "lightDirections[#{slot}]")
+    if direction_loc >= 0
+      raylib_wrapper_support::shader_set_vec3(shader, direction_loc, render_support::raylib_vector3(light.direction))
+    color_loc = raylib_wrapper_support::shader_location(shader, "lightColors[#{slot}]")
+    if color_loc >= 0
+      raylib_wrapper_support::shader_set_vec4(shader, color_loc, render_support::raylib_vector4(light.color.red, light.color.green, light.color.blue, light.color.alpha))
+    intensity_loc = raylib_wrapper_support::shader_location(shader, "lightIntensities[#{slot}]")
+    if intensity_loc >= 0
+      raylib_wrapper_support::shader_set_float(shader, intensity_loc, float::from(light.intensity))
+    range_loc = raylib_wrapper_support::shader_location(shader, "lightRanges[#{slot}]")
+    if range_loc >= 0
+      raylib_wrapper_support::shader_set_float(shader, range_loc, float::from(light.range))
+    inner_loc = raylib_wrapper_support::shader_location(shader, "lightInnerCos[#{slot}]")
+    if inner_loc >= 0
+      raylib_wrapper_support::shader_set_float(shader, inner_loc, float::from(light.inner_cos))
+    outer_loc = raylib_wrapper_support::shader_location(shader, "lightOuterCos[#{slot}]")
+    if outer_loc >= 0
+      raylib_wrapper_support::shader_set_float(shader, outer_loc, float::from(light.outer_cos))
+    type_loc = raylib_wrapper_support::shader_location(shader, "lightTypes[#{slot}]")
+    if type_loc >= 0
+      raylib_wrapper_support::shader_set_int(shader, type_loc, light.kind)
+    slot = slot + 1
+
+apply_material_properties = ( mut material_handle: ray::MaterialHandle, shader: ray::ShaderHandle, properties: orquium::MaterialProperties, camera: orquium::Camera3D, lights: vector<CollectedLight>, capabilities: orquium::Render3DCapabilities) -> void
+  albedo = properties.albedo
+  raylib_wrapper_support::material_set_shader( mut material_handle, shader)
+  raylib_wrapper_support::material_set_color( mut material_handle, ray::MATERIAL_MAP_ALBEDO, render_support::raylib_color(orquium::Color(albedo.red, albedo.green, albedo.blue, albedo.alpha * properties.opacity)))
+  raylib_wrapper_support::material_set_value( mut material_handle, ray::MATERIAL_MAP_ROUGHNESS, float::from(properties.roughness))
+  raylib_wrapper_support::material_set_value( mut material_handle, ray::MATERIAL_MAP_METALNESS, float::from(properties.metallic))
+  raylib_wrapper_support::material_set_color( mut material_handle, ray::MATERIAL_MAP_EMISSION, render_support::raylib_color(properties.emissive_color))
+  emissive_loc = raylib_wrapper_support::shader_location(shader, "emissiveColor")
+  if emissive_loc >= 0
+    if capabilities.material_emissive_supported
+      raylib_wrapper_support::shader_set_vec3(shader, emissive_loc, render_support::raylib_vector3(orquium::Vector3(properties.emissive_color.red, properties.emissive_color.green, properties.emissive_color.blue)))
+    else
+      raylib_wrapper_support::shader_set_vec3(shader, emissive_loc, raylib_raw::Vector3(float::from(0.0), float::from(0.0), float::from(0.0)))
+  if properties.tier.is_lit_basic()
+    configure_lit_shader(shader, lights, camera, int::try_from(#lights).value_or(0), 0.25)
+  else
+    configure_lit_shader(shader, lights, camera, 0, 1.0)
+
+draw_3d_submission = ( mut adapter_host: RaylibHost, frame_guard: ref<ray::FrameGuard>, submission: orquium::Render3DSubmission, record: CollectedMesh, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities, lights: vector<CollectedLight>, camera: orquium::Camera3D, shader: ray::ShaderHandle, mut diagnostics: orquium::FrameDiagnostics) -> void
+  mesh_option = adapter_host.meshes.get(submission.mesh.code())
+  material_option = adapter_host.materials.get(submission.material.code())
+  if mesh_option.is_none() or material_option.is_none()
+    diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+    return
+  properties = orquium::submission_properties(submission, materials)
+  if not render_support::material_is_supported(properties, capabilities)
+    diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+    return
+  if record.instanced and not capabilities.instance_count_supported(int::try_from(#record.transforms).value_or(0))
+    diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+    return
+  mut mesh_handle: ray::MeshHandle = mesh_option.value()
+  mut material_handle: ray::MaterialHandle = material_option.value()
+  apply_material_properties( mut material_handle, shader, properties, camera, lights, capabilities)
+  if not properties.depth_write
+    unsafe
+      rlgl_raw::rlDisableDepthMask()
+  if properties.double_sided
+    unsafe
+      rlgl_raw::rlDisableBackfaceCulling()
+  if record.instanced
+    mut native_transforms: vector<raylib_raw::Matrix> = []
+    mut transform_index: size_t = size_t::from(0)
+    while transform_index < #record.transforms
+      transform: orquium::Transform3D = record.transforms[transform_index]
+      native_transforms.push(render_support::raylib_transform(transform))
+      transform_index = transform_index + size_t::from(1)
+    ray::draw_mesh_instanced(frame_guard, mesh_handle, material_handle, native_transforms)
+  else
+    ray::draw_mesh(frame_guard, mesh_handle, material_handle, render_support::raylib_transform(submission.transform))
+  if properties.double_sided
+    unsafe
+      rlgl_raw::rlEnableBackfaceCulling()
+  if not properties.depth_write
+    unsafe
+      rlgl_raw::rlEnableDepthMask()
+
+complete_three_view = ( mut adapter_host: RaylibHost, window: ray::Window, frame_guard: ref<ray::FrameGuard>, mut submissions: vector<orquium::Render3DSubmission>, records: vector<CollectedMesh>, lights: vector<CollectedLight>, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities, camera: orquium::Camera3D, has_viewport: bool, mut diagnostics: orquium::FrameDiagnostics) -> void
+  orquium::sort_render_3d_submissions( mut submissions, materials)
+  shader_option = adapter_host.lighting_shaders.get(0)
+  if shader_option.is_some()
+    shader: ray::ShaderHandle = shader_option.value()
+    mut submission_index: size_t = size_t::from(0)
+    while submission_index < #submissions
+      submission: orquium::Render3DSubmission = submissions[submission_index]
+      mut matched_record = CollectedMesh()
+      mut record_index: size_t = size_t::from(0)
+      while record_index < #records
+        candidate: CollectedMesh = records[record_index]
+        if candidate.sequence == submission.sequence
+          matched_record = candidate
+        record_index = record_index + size_t::from(1)
+      draw_3d_submission( mut adapter_host, frame_guard, submission, matched_record, materials, capabilities, lights, camera, shader, mut diagnostics)
+      submission_index = submission_index + size_t::from(1)
+  else
+    diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + int::try_from(#submissions).value_or(0)
+  unsafe
+    raylib_raw::EndMode3D()
+  if has_viewport
+    unsafe
+      rlgl_raw::rlViewport(0, 0, window.width(), window.height())
+
+-- Executes a neutral DrawList inside one window frame with explicit 3D
+-- material and capability data. Unsupported or malformed commands are skipped
+-- and counted in diagnostics; state blocks are balanced at command end.
+render_frame_with_materials = ( mut adapter_host: RaylibHost, window: ray::Window, assets: orquium::AssetTable, draw_list: orquium::DrawList, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities, mut diagnostics: orquium::FrameDiagnostics) -> void
   frame_guard = window.begin_frame()
   mut view_is_open: bool = false
   mut scissor_is_open: bool = false
   mut target_is_open: bool = false
   mut blend_is_open: bool = false
+  mut view_three_open: bool = false
+  mut three_has_viewport: bool = false
+  mut three_camera: orquium::Camera3D = orquium::Camera3D()
+  mut three_viewport: orquium::Rectangle = orquium::Rectangle()
+  mut submissions: vector<orquium::Render3DSubmission> = []
+  mut mesh_records: vector<CollectedMesh> = []
+  mut lights: vector<CollectedLight> = []
   mut command_index: size_t = size_t::from(0)
   while command_index < draw_list.length()
     command_option = draw_list.command_at(command_index)
@@ -70,14 +248,180 @@ render_frame = ( mut adapter_host: RaylibHost, window: penguray::Window, assets:
       diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
     else
       command: orquium::DrawCommand = command_option.value()
-
-      clear_option = command.as_clear()
-      if clear_option.is_some()
-        clear_command: orquium::ClearDrawCommand = clear_option.value()
-        frame_guard.clear_background(render_support::raylib_color(clear_command.color))
+      view_three_option = command.as_view_3d()
+      if view_three_open
+        if command.is_end_view()
+          complete_three_view( mut adapter_host, window, ref(frame_guard), mut submissions, mesh_records, lights, materials, capabilities, three_camera, three_has_viewport, mut diagnostics)
+          view_three_open = false
+          three_has_viewport = false
+          submissions.clear()
+          mesh_records.clear()
+          lights.clear()
+        else
+          mesh_option = command.as_mesh()
+          instanced_option = command.as_instanced_mesh()
+          directional_option = command.as_directional_light()
+          point_option = command.as_point_light()
+          spot_option = command.as_spot_light()
+          if mesh_option.is_some()
+            mesh_command: orquium::MeshDrawCommand = mesh_option.value()
+            mut layer: int = 0
+            layer_option = draw_list.layer_at(command_index)
+            if layer_option.is_some()
+              layer = layer_option.value()
+            mut depth: double = 0.0
+            depth_option = draw_list.depth_at(command_index)
+            if depth_option.is_some()
+              depth = depth_option.value()
+            mut sequence: int64_t = int64_t::from(0)
+            sequence_option = draw_list.sequence_at(command_index)
+            if sequence_option.is_some()
+              sequence = sequence_option.value()
+            has_entity = draw_list.has_sort_entity_at(command_index).value_or( false)
+            mut entity_world: int = 0
+            world_option = draw_list.sort_entity_world_at(command_index)
+            if world_option.is_some()
+              entity_world = world_option.value()
+            mut entity_slot: size_t = size_t::from(0)
+            slot_option = draw_list.sort_entity_slot_at(command_index)
+            if slot_option.is_some()
+              entity_slot = slot_option.value()
+            mut entity_generation: size_t = size_t::from(0)
+            generation_option = draw_list.sort_entity_generation_at(command_index)
+            if generation_option.is_some()
+              entity_generation = generation_option.value()
+            submission = orquium::Render3DSubmission(mesh_command.mesh, mesh_command.material, mesh_command.transform, layer, depth, has_entity, entity_world, entity_slot, entity_generation, sequence)
+            submissions.push(submission)
+            mut record = CollectedMesh()
+            record.sequence = sequence
+            record.instanced = false
+            mesh_records.push(record)
+          else if instanced_option.is_some()
+            instanced_command: orquium::InstancedMeshDrawCommand = instanced_option.value()
+            if #instanced_command.transforms == 0
+              diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+            else
+              mut layer: int = 0
+              layer_option = draw_list.layer_at(command_index)
+              if layer_option.is_some()
+                layer = layer_option.value()
+              mut depth: double = 0.0
+              depth_option = draw_list.depth_at(command_index)
+              if depth_option.is_some()
+                depth = depth_option.value()
+              mut sequence: int64_t = int64_t::from(0)
+              sequence_option = draw_list.sequence_at(command_index)
+              if sequence_option.is_some()
+                sequence = sequence_option.value()
+              has_entity = draw_list.has_sort_entity_at(command_index).value_or( false)
+              mut entity_world: int = 0
+              world_option = draw_list.sort_entity_world_at(command_index)
+              if world_option.is_some()
+                entity_world = world_option.value()
+              mut entity_slot: size_t = size_t::from(0)
+              slot_option = draw_list.sort_entity_slot_at(command_index)
+              if slot_option.is_some()
+                entity_slot = slot_option.value()
+              mut entity_generation: size_t = size_t::from(0)
+              generation_option = draw_list.sort_entity_generation_at(command_index)
+              if generation_option.is_some()
+                entity_generation = generation_option.value()
+              submission = orquium::Render3DSubmission(instanced_command.mesh, instanced_command.material, orquium::Transform3D(), layer, depth, has_entity, entity_world, entity_slot, entity_generation, sequence)
+              submissions.push(submission)
+              mut record = CollectedMesh()
+              record.sequence = sequence
+              record.instanced = true
+              record.transforms = instanced_command.transforms
+              mesh_records.push(record)
+          else if directional_option.is_some() or point_option.is_some() or spot_option.is_some()
+            if capabilities.light_count_supported(int::try_from(#lights).value_or(0) + 1)
+              mut light = CollectedLight()
+              if directional_option.is_some()
+                directional_command: orquium::DirectionalLightDrawCommand = directional_option.value()
+                light.kind = 0
+                light.direction = directional_command.direction
+                light.color = directional_command.color
+                light.intensity = directional_command.intensity
+              else if point_option.is_some()
+                point_command: orquium::PointLightDrawCommand = point_option.value()
+                light.kind = 1
+                light.position = point_command.position
+                light.color = point_command.color
+                light.intensity = point_command.intensity
+                light.range = point_command.range
+              else
+                spot_command: orquium::SpotLightDrawCommand = spot_option.value()
+                light.kind = 2
+                light.position = spot_command.position
+                light.direction = spot_command.direction
+                light.color = spot_command.color
+                light.intensity = spot_command.intensity
+                light.range = spot_command.range
+                outer_cos = math::cos(spot_command.outer_angle_radians)
+                mut inner_cos = math::cos(spot_command.inner_angle_radians)
+                if inner_cos <= outer_cos
+                  inner_cos = outer_cos + 0.001
+                light.inner_cos = inner_cos
+                light.outer_cos = outer_cos
+              lights.push(light)
+            else
+              diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+          else
+            diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+      else if view_three_option.is_some()
+        view_three_command: orquium::View3DDrawCommand = view_three_option.value()
+        mut supports_view: bool = capabilities.supported_tier_mask > 0
+        if view_three_command.viewport.is_some() and not capabilities.viewport_supported
+          supports_view = false
+        if not supports_view
+          diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+        else
+          lit_shader_ready = ensure_lit_shader( mut adapter_host, window)
+          if not lit_shader_ready
+            diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
+          else
+            view_three_open = true
+            three_camera = view_three_command.camera
+            three_has_viewport = view_three_command.viewport.is_some()
+            if view_three_command.viewport.is_some()
+              viewport_value: orquium::Rectangle = view_three_command.viewport.value()
+              three_viewport = viewport_value
+            submissions.clear()
+            mesh_records.clear()
+            lights.clear()
+            native_camera = render_support::raylib_camera3d(three_camera)
+            unsafe
+              raylib_raw::BeginMode3D(native_camera)
+            mut view_width: double = 0.0
+            mut view_height: double = 0.0
+            window_width = window.width()
+            window_height = window.height()
+            view_width = window_width as double
+            view_height = window_height as double
+            if three_has_viewport
+              view_width = three_viewport.width
+              view_height = three_viewport.height
+              viewport_x = to_pixel_int(three_viewport.x)
+              viewport_y = to_pixel_int(three_viewport.y)
+              viewport_width = to_pixel_int(three_viewport.width)
+              viewport_height = to_pixel_int(three_viewport.height)
+              unsafe
+                rlgl_raw::rlViewport(viewport_x, viewport_y, viewport_width, viewport_height)
+            mut aspect_ratio: double = 1.0
+            if view_height > 0.0
+              aspect_ratio = view_width / view_height
+            view_matrix = three_camera.view_matrix()
+            projection_matrix = three_camera.projection_matrix(aspect_ratio)
+            unsafe
+              rlgl_raw::rlSetMatrixModelview(render_support::raylib_matrix(view_matrix))
+              rlgl_raw::rlSetMatrixProjection(render_support::raylib_matrix(projection_matrix))
       else
+        clear_option = command.as_clear()
         view_two_option = command.as_view_2d()
-        if view_two_option.is_some()
+        if clear_option.is_some()
+          clear_command: orquium::ClearDrawCommand = clear_option.value()
+          frame_guard.clear_background(render_support::raylib_color(clear_command.color))
+        else if view_two_option.is_some()
           if view_is_open
             diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
           else
@@ -197,6 +541,8 @@ render_frame = ( mut adapter_host: RaylibHost, window: penguray::Window, assets:
                 else
                   diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
     command_index = command_index + size_t::from(1)
+  if view_three_open
+    complete_three_view( mut adapter_host, window, ref(frame_guard), mut submissions, mesh_records, lights, materials, capabilities, three_camera, three_has_viewport, mut diagnostics)
   if blend_is_open
     unsafe
       raylib_raw::EndBlendMode()
@@ -210,11 +556,17 @@ render_frame = ( mut adapter_host: RaylibHost, window: penguray::Window, assets:
     unsafe
       raylib_raw::EndTextureMode()
 
+-- Backwards-compatible 2D entry point with no declared 3D capabilities.
+render_frame = ( mut adapter_host: RaylibHost, window: ray::Window, assets: orquium::AssetTable, draw_list: orquium::DrawList, mut diagnostics: orquium::FrameDiagnostics) -> void
+  mut materials = orquium::MaterialLibrary()
+  capabilities = orquium::Render3DCapabilities()
+  render_frame_with_materials( mut adapter_host, window, assets, draw_list, materials, capabilities, mut diagnostics)
+
 -- Processes neutral host requests for cursor visibility/capture and quit.
 -- Returns true when a quit request was observed. Cursor state changes use the
 -- safe raylib Window wrappers. Window-mode operations are adapter extensions
 -- exposed separately below.
-process_host_requests = (window: penguray::Window, requests: vector<orquium::HostRequest>) -> bool
+process_host_requests = (window: ray::Window, requests: vector<orquium::HostRequest>) -> bool
   mut quit_requested: bool = false
   mut index: size_t = 0
   while index < #requests
@@ -236,11 +588,11 @@ process_host_requests = (window: penguray::Window, requests: vector<orquium::Hos
   quit_requested
 
 -- Adapter extension: toggles borderless fullscreen on the active window.
-toggle_raylib_fullscreen = (window: penguray::Window) -> void
+toggle_raylib_fullscreen = (window: ray::Window) -> void
   window.toggle_fullscreen()
 
 -- Adapter extension: resizes the active window in logical pixels.
-resize_raylib_window = (window: penguray::Window, width: int, height: int) -> void
+resize_raylib_window = (window: ray::Window, width: int, height: int) -> void
   window.set_size(width, height)
 
 -- Pure summary of neutral host requests. Later cursor requests win.

@@ -989,3 +989,38 @@ command contracts described here.
   real raylib frames. World clicks outside HUD claims reach gameplay while HUD
   panel clicks are blocked; HUD text is built from current post-simulation
   state.
+
+## 18. F6 3D render and audio extension surface
+
+- `src/math.pengu` adds `Transform3D.matrix()` and keeps right-handed +Y up
+  conventions; `tests/math_3d.test.pengu` validates vectors, matrices,
+  quaternions, transforms, view/projection matrices and projection depth range.
+- `src/draw.pengu` extends `View3DDrawCommand` with an optional viewport and
+  exposes `push_view_3d_with_viewport` plus DrawList sort-identity accessors for
+  adapters. A 3D view block is closed with `push_end_view`.
+- `src/render3d.pengu` adds portable material tiers and property data,
+  `MaterialLibrary`, `Render3DCapabilities`, pass classification and
+  backend-independent `Render3DSubmission` sorting: opaque before transparent,
+  layer ascending, opaque depth ascending, transparent depth descending, entity
+  tie-break when both tagged, then sequence. No GPU types or callbacks enter
+  the core.
+- `src/audio.pengu` adds `MusicCrossfadeCommand`, `AudioFrame.crossfade_music`
+  and neutral linear spatial attenuation/pan helpers used by adapters.
+- `adapters/raylib/` extends the asset host with generated primitive meshes,
+  material slots and portable shader-profile descriptors; adds the 3D executor
+  with an embedded basic-lit GLSL shader, light limits, viewport and matrix
+  override, opaque/transparent sorting, instancing up to 256 transforms,
+  emissive and double-sided/depth-write flags; and implements listener/spatial
+  audio and music crossfades. Unsupported custom shaders, shadows, material
+  textures and `push_clear_depth` are rejected or skipped through diagnostics.
+  `raylib_capabilities()` and `raylib_render_3d_capabilities()` declare exact
+  limits documented in `docs/CAPABILITIES.md`.
+- `examples/vertical_3d/` is the pure headless vertical slice (orbit camera,
+  multiple meshes, instanced pillars, lit and transparent materials, two light
+  types, spatial listener/audio commands) tested by `tests/vertical_3d.test.pengu`.
+  `adapters/raylib/examples/vertical_3d/` runs the same scene with a Tesela HUD,
+  real meshes/shaders/audio assets and a six-frame display smoke.
+- `docs/RENDER_3D.md` and `docs/CAPABILITIES.md` define the 3D contract,
+  capability matrix, rejection behavior, portable-native extension guide and
+  asset interoperability rules. `benchmarks/render_3d_sort.pengu` measures
+  deterministic submission sorting.

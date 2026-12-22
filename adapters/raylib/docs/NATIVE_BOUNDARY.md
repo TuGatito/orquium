@@ -49,3 +49,22 @@ resolution from becoming part of the public contract.
 A new native feature is added only inside an adapter module, documented in
 `CAPABILITIES.md`, validated against handles and budgets, and reported through
 neutral diagnostics. Portable gameplay cannot depend on adapter-only behavior.
+
+## F6 3D and spatial audio additions
+
+- The 3D executor lives in `native/render_host.pengu` and uses raylib raw
+  functions for `BeginMode3D`/`EndMode3D`, viewport and matrix overrides,
+  depth/backface state toggles and shader uniform access. The embedded basic-lit
+  GLSL source and its shader handle are adapter-owned in `RaylibHost`; games
+  never supply raw shader code or backend handles.
+- Shader/material wrapper calls are isolated in
+  `native/raylib_wrapper_support.pengu` (a separate realm module) to avoid
+  same-short-name rune collisions between the pure core and raylib safe
+  wrappers. `native/assets_host.pengu` loads generated primitive meshes,
+  default material slots and portable shader-profile descriptors. Mesh and
+  material handles are stored in `RaylibHost` and released after presentation
+  acknowledgement or host destruction.
+- Spatial audio is computed adapter-side from neutral positions because raylib
+  has no 3D listener API; `native/audio_host.pengu` applies the core neutral
+  attenuation/pan helpers and implements music crossfade through the existing
+  voice/fade tables. No unsafe access leaks into public adapter signatures.

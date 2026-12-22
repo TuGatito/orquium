@@ -56,11 +56,17 @@ test_draw_list_inspection = -> void
   draw_list.push_mesh(mesh, material, orquium::Transform3D())
   draw_list.push_clear_depth()
 
-  inspection = adapter::inspect_draw_list(draw_list, assets)
+  mut materials = orquium::MaterialLibrary()
+  capabilities = adapter::raylib_render_3d_capabilities()
+  inspection = adapter::inspect_draw_list_with_capabilities(draw_list, assets, materials, capabilities)
   test::equal(inspection.supported_draw_commands, 15, "supported 2D commands include default font")
   test::equal(inspection.skipped_asset_commands, 1, "loading texture is skipped")
-  test::equal(inspection.unsupported_3d_commands, 3, "3D commands are declared unsupported")
+  test::equal(inspection.supported_3d_commands, 2, "view and ready mesh are supported 3D")
+  test::equal(inspection.capability_rejected_commands, 1, "depth clear rejected by capability")
+  test::equal(inspection.unsupported_3d_commands, 0, "no blanket 3D rejection with capabilities")
   test::equal(inspection.malformed_commands, 0, "no malformed commands")
+  mut default_inspection = adapter::inspect_draw_list(draw_list, assets)
+  test::equal(default_inspection.malformed_commands, 0, "default inspection remains well formed")
 
 main = -> void
   test_color_conversion()

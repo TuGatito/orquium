@@ -18,6 +18,7 @@ appended with `AudioFrame` methods and read by adapters with:
 - `as_bus_volume() -> BusVolumeCommand?`
 - `as_listener() -> ListenerCommand?`
 - `as_play_spatial_sound() -> SpatialSoundPlayCommand?`
+- `as_crossfade_music() -> MusicCrossfadeCommand?`
 
 `AudioFrame` provides `length()`, `is_empty()`, `command_at(index) -> AudioCommand?`
 and `clear()`.
@@ -34,6 +35,17 @@ and `clear()`.
 | `set_bus_volume(bus, volume, fade_seconds)` | `BusVolumeCommand` | bus, target volume, fade seconds |
 | `set_listener(position, forward, up)` | `ListenerCommand` | 3D listener pose |
 | `play_spatial_sound(sound, position, volume, pitch, minimum_distance, maximum_distance, bus)` | `SpatialSoundPlayCommand` | typed handle, 3D position, volume, pitch, distance bounds, bus |
+| `crossfade_music(music, volume, incoming_fade_seconds, outgoing_fade_seconds, loop)` | `MusicCrossfadeCommand` | typed handle, target volume, incoming/outgoing fade seconds, loop flag |
+
+Neutral spatial helpers compute a portable default response:
+`spatial_attenuation(distance, minimum_distance, maximum_distance)` returns 1
+at or below the minimum, 0 at or above the maximum and linear interpolation
+between; `spatial_pan(source_position, listener_position, listener_forward,
+listener_up)` projects the source onto the listener's right vector
+(`forward.cross(up)`), clamps to `[-1, 1]` and returns 0 for degenerate
+vectors. Adapters may apply these helpers directly or document a different
+equivalent spatial response; the raylib adapter uses them for effective volume
+and stereo pan.
 
 Bus `0` is the master bus by convention. Higher bus numbers are
 application-defined mixes (for example music, effects, UI). Volumes are
@@ -99,5 +111,21 @@ validated against `AssetTable`; not-ready or stale handles increment
 sound, so retriggering restarts the resource; new sound plays beyond the voice
 limit are skipped. Playing music replaces the previous active music voice.
 Pitch is clamped to `[0.05, 4.0]`, pan to `[-1, 1]` and volume/fade targets to
-`[0, 1]`. Spatial sounds are declared unsupported in F4 and skipped with a
-diagnostic; listener commands are accepted and ignored.
+`[0, 1]`. F4 skipped spatial sounds and ignored listener commands.
+
+## 7. F6 spatial audio and crossfade notes
+
+The raylib adapter now declares `spatial_audio_supported = true`. Listener
+commands update the host's listener pose and refresh active spatial voices.
+Spatial sound commands create a normal sound voice carrying the source
+position and distance bounds; effective volume is multiplied by
+`spatial_attenuation` from the current listener position, and pan is set from
+`spatial_pan` relative to the listener forward/up vectors. Retriggering and
+voice limits follow the normal sound rules.
+
+`crossfade_music` validates the target music asset and stream, fades out active
+music voices over `outgoing_fade_seconds` (or stops immediately when the fade
+is zero or the target is already active) and starts the new track with
+`incoming_fade_seconds`. Music remains one active streaming track at a time;
+the incoming and outgoing fades are host voice fades inside the frame delta
+updates. Non-spatial commands keep the F4 transport behavior and limits.

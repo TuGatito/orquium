@@ -81,11 +81,13 @@ adapter. A render target begins with `push_render_target` and ends with
 `push_clear_scissor`. Adapters may choose optimal batching only when it does
 not change observable order, clipping, blending or state.
 
-### 3D commands (declared contract; execution in F6)
+### 3D commands (executed in F6)
 
 | Method | Payload / marker | Main fields |
 |---|---|---|
-| `push_view_3d(camera, ...)` | `View3DDrawCommand` | `camera: Camera3D` |
+| `push_view_3d(camera, ...)` | `View3DDrawCommand` | `camera: Camera3D`, `viewport: Rectangle?` |
+| `push_view_3d_with_viewport(camera, viewport, ...)` | `View3DDrawCommand` | same, with explicit viewport |
+| `push_end_view(...)` | `is_end_view()` | terminates the 3D block |
 | `push_mesh(mesh, material, transform, ...)` | `MeshDrawCommand` | handles and `Transform3D` |
 | `push_instanced_mesh(mesh, material, transforms, ...)` | `InstancedMeshDrawCommand` | handles and transform vector |
 | `push_directional_light(direction, color, intensity, ...)` | `DirectionalLightDrawCommand` | direction, color, intensity |
@@ -93,11 +95,14 @@ not change observable order, clipping, blending or state.
 | `push_spot_light(position, direction, color, intensity, range, inner_angle, outer_angle, ...)` | `SpotLightDrawCommand` | matching fields |
 | `push_clear_depth(...)` | `is_clear_depth()` | — |
 
-The 3D command data is frozen in F2 and can be recorded, sorted and tested
-headlessly. Actual GPU execution, material capability tiers and advanced
-lights/shadow options are implemented by the adapter in F6. Unsupported
-capabilities must be reported, not silently emulated as different visual
-semantics.
+A 3D view block must be terminated with `push_end_view` before appending 2D or
+UI commands. `DrawList` also exposes sort identity accessors
+(`has_sort_entity_at`, `sort_entity_world_at`, `sort_entity_slot_at`,
+`sort_entity_generation_at`) for adapters constructing `Render3DSubmission`
+values. Material tiers, capability rejection and deterministic opaque/
+transparent ordering are described in [RENDER_3D.md](RENDER_3D.md) and
+[CAPABILITIES.md](CAPABILITIES.md). Unsupported capabilities are reported,
+never silently emulated as different visual semantics.
 
 ## 4. Ordering rules
 
@@ -195,3 +200,21 @@ extra letter spacing; `measure_text` returns logical pixel metrics for UI work.
 Unsupported 3D commands and invalid handles increment
 `skipped_draw_command_count`. The adapter declares 16384 maximum texture edge,
 render targets supported, zero 3D lights and no instancing in F4.
+
+## 9. F6 raylib 3D implementation notes
+
+`render_frame_with_materials(adapter_host, window, assets, draw_list,
+materials, capabilities, diagnostics)` executes 3D view blocks up to their
+`push_end_view` marker: it applies optional viewport and camera matrices,
+collects at most the declared light limit, validates mesh/material readiness
+and material tier/optional-field capabilities, sorts submissions with the
+core `sort_render_3d_submissions`, and draws meshes/instances with an embedded
+GLSL 330 basic-lit shader or the unlit path. `render_frame` keeps its F4 2D
+signature and delegates with conservative capabilities (3D commands skipped).
+
+The adapter's 3D capabilities are `Render3DCapabilities(4, 256, 3, true, false,
+false, true, true, false, true, true, false)`: four lights, 256 instances,
+unlit plus basic-lit tiers, instancing, viewport, render targets, emissive and
+double-sided support; no custom shader execution, shadows, material textures or
+depth-clear marker. See [CAPABILITIES.md](CAPABILITIES.md) and
+[adapters/raylib/docs/CAPABILITIES.md](../adapters/raylib/docs/CAPABILITIES.md).

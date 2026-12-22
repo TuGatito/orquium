@@ -9,7 +9,7 @@ license = "MIT"
 
 [dependencies.orquium]
 git = "https://github.com/TuGatito/orquium"
-ref = "ab90583"
+ref = "7c9f8f7"
 subpath = "."
 
 [dependencies.raylib]

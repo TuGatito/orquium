@@ -32,7 +32,17 @@ refresh_voice_controls = (adapter_host: ref<RaylibHost>, voice: AudioVoiceState)
     bus_option = adapter_host.bus_volumes.get(voice.bus)
     if bus_option.is_some()
       bus_volume = bus_option.value()
-  effective_volume = clamp_audio_volume(voice.base_volume * bus_volume)
+  mut spatial_attenuation_value: double = 1.0
+  mut spatial_pan_value: double = voice.pan
+  if voice.spatial and voice.kind_code == 1
+    source = orquium::Vector3(voice.spatial_position_x, voice.spatial_position_y, voice.spatial_position_z)
+    dx = source.x - adapter_host.listener_position.x
+    dy = source.y - adapter_host.listener_position.y
+    dz = source.z - adapter_host.listener_position.z
+    distance = math::sqrt(dx * dx + dy * dy + dz * dz)
+    spatial_attenuation_value = orquium::spatial_attenuation(distance, voice.minimum_distance, voice.maximum_distance)
+    spatial_pan_value = orquium::spatial_pan(source, adapter_host.listener_position, adapter_host.listener_forward, adapter_host.listener_up)
+  effective_volume = clamp_audio_volume(voice.base_volume * bus_volume * spatial_attenuation_value)
   if voice.kind_code == 1
     sound_option = adapter_host.sounds.get(voice.handle_code)
     if sound_option.is_some()
@@ -40,7 +50,7 @@ refresh_voice_controls = (adapter_host: ref<RaylibHost>, voice: AudioVoiceState)
       unsafe
         raylib_raw::SetSoundVolume(sound, float::from(effective_volume))
         raylib_raw::SetSoundPitch(sound, float::from(voice.pitch))
-        raylib_raw::SetSoundPan(sound, float::from(voice.pan))
+        raylib_raw::SetSoundPan(sound, float::from(clamp_audio_pan(spatial_pan_value)))
   else if voice.kind_code == 2
     music_option = adapter_host.music_streams.get(voice.handle_code)
     if music_option.is_some()
@@ -177,6 +187,7 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
       bus_option = command.as_bus_volume()
       listener_option = command.as_listener()
       spatial_option = command.as_play_spatial_sound()
+      crossfade_option = command.as_crossfade_music()
 
       if play_sound_option.is_some()
         play_command: orquium::SoundPlayCommand = play_sound_option.value()
@@ -355,9 +366,122 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
               raylib_raw::SetMasterVolume(float::from(target_volume))
           else
             refresh_all_voice_controls(ref(adapter_host))
+      else if crossfade_option.is_some()
+        crossfade_command: orquium::MusicCrossfadeCommand = crossfade_option.value()
+        music_code = crossfade_command.music.code()
+        if not assets.is_ready(music_code)
+          diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+        else
+          music_option = adapter_host.music_streams.get(music_code)
+          if music_option.is_none()
+            diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+          else
+            mut music = music_option.value()
+            music.looping = crossfade_command.loop
+            adapter_host.music_streams.remove(music_code)
+            adapter_host.music_streams.insert(music_code, music)
+            mut inactive_voice_index: int = -1
+            mut voice_index: size_t = size_t::from(0)
+            while voice_index < #adapter_host.audio_voices
+              mut voice = adapter_host.audio_voices[voice_index]
+              if voice.active and voice.kind_code == 2
+                if voice.handle_code == music_code or crossfade_command.outgoing_fade_seconds <= 0.0
+                  stop_voice_backend(ref(adapter_host), voice)
+                  voice.active = false
+                else
+                  voice.stopping = true
+                  add_audio_fade( mut adapter_host, 2, voice.handle_code, 0, voice.base_volume, 0.0, crossfade_command.outgoing_fade_seconds)
+                adapter_host.audio_voices[voice_index] = voice
+              if not voice.active and inactive_voice_index < 0
+                inactive_voice_index = int::try_from(voice_index).value_or(-1)
+              voice_index = voice_index + size_t::from(1)
+            mut new_voice = AudioVoiceState()
+            new_voice.handle_code = music_code
+            new_voice.kind_code = 2
+            new_voice.base_volume = clamp_audio_volume(crossfade_command.volume)
+            new_voice.bus = 0
+            new_voice.pitch = 1.0
+            new_voice.pan = 0.0
+            new_voice.loop = crossfade_command.loop
+            new_voice.active = true
+            new_voice.paused = false
+            new_voice.stopping = false
+            if crossfade_command.incoming_fade_seconds > 0.0
+              new_voice.base_volume = 0.0
+              add_audio_fade( mut adapter_host, 2, music_code, 0, 0.0, clamp_audio_volume(crossfade_command.volume), crossfade_command.incoming_fade_seconds)
+            if inactive_voice_index >= 0
+              reuse_index = size_t::from(inactive_voice_index)
+              adapter_host.audio_voices[reuse_index] = new_voice
+            else
+              adapter_host.audio_voices.push(new_voice)
+            refresh_voice_controls(ref(adapter_host), new_voice)
+            unsafe
+              raylib_raw::PlayMusicStream(music)
+      else if listener_option.is_some()
+        listener_command: orquium::ListenerCommand = listener_option.value()
+        adapter_host.listener_position = listener_command.position
+        adapter_host.listener_forward = listener_command.forward
+        adapter_host.listener_up = listener_command.up
+        refresh_all_voice_controls(ref(adapter_host))
       else if spatial_option.is_some()
-        diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
-      else if listener_option.is_none()
+        spatial_command: orquium::SpatialSoundPlayCommand = spatial_option.value()
+        sound_code = spatial_command.sound.code()
+        if not assets.is_ready(sound_code)
+          diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+        else
+          sound_option = adapter_host.sounds.get(sound_code)
+          if sound_option.is_none()
+            diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+          else
+            mut active_voice_count: int = 0
+            mut existing_voice_index: int = -1
+            mut inactive_voice_index: int = -1
+            mut voice_index: size_t = size_t::from(0)
+            while voice_index < #adapter_host.audio_voices
+              voice = adapter_host.audio_voices[voice_index]
+              if voice.active and voice.kind_code == 1
+                active_voice_count = active_voice_count + 1
+                if voice.handle_code == sound_code
+                  existing_voice_index = int::try_from(voice_index).value_or(-1)
+              else if not voice.active and inactive_voice_index < 0
+                inactive_voice_index = int::try_from(voice_index).value_or(-1)
+              voice_index = voice_index + size_t::from(1)
+            mut can_play: bool = true
+            if existing_voice_index < 0 and active_voice_count >= adapter_host.configured_maximum_voice_count
+              can_play = false
+            if not can_play
+              diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
+            else
+              mut new_voice = AudioVoiceState()
+              new_voice.handle_code = sound_code
+              new_voice.kind_code = 1
+              new_voice.base_volume = clamp_audio_volume(spatial_command.volume)
+              new_voice.bus = spatial_command.bus
+              new_voice.pitch = clamp_audio_pitch(spatial_command.pitch)
+              new_voice.pan = 0.0
+              new_voice.loop = false
+              new_voice.active = true
+              new_voice.paused = false
+              new_voice.stopping = false
+              new_voice.spatial = true
+              new_voice.spatial_position_x = spatial_command.position.x
+              new_voice.spatial_position_y = spatial_command.position.y
+              new_voice.spatial_position_z = spatial_command.position.z
+              new_voice.minimum_distance = spatial_command.minimum_distance
+              new_voice.maximum_distance = spatial_command.maximum_distance
+              if existing_voice_index >= 0
+                existing_index = size_t::from(existing_voice_index)
+                adapter_host.audio_voices[existing_index] = new_voice
+              else if inactive_voice_index >= 0
+                reuse_index = size_t::from(inactive_voice_index)
+                adapter_host.audio_voices[reuse_index] = new_voice
+              else
+                adapter_host.audio_voices.push(new_voice)
+              refresh_voice_controls(ref(adapter_host), new_voice)
+              sound = sound_option.value()
+              unsafe
+                raylib_raw::PlaySound(sound)
+      else
         diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
     command_index = command_index + size_t::from(1)
 
@@ -393,6 +517,7 @@ inspect_audio_frame = (audio_frame: orquium::AudioFrame, assets: orquium::AssetT
       bus_option = command.as_bus_volume()
       listener_option = command.as_listener()
       spatial_option = command.as_play_spatial_sound()
+      crossfade_option = command.as_crossfade_music()
       if play_sound_option.is_some()
         play_sound_command: orquium::SoundPlayCommand = play_sound_option.value()
         if assets.is_ready(play_sound_command.sound.code())
@@ -411,10 +536,20 @@ inspect_audio_frame = (audio_frame: orquium::AudioFrame, assets: orquium::AssetT
           inspection.playable_commands = inspection.playable_commands + 1
         else
           inspection.skipped_asset_commands = inspection.skipped_asset_commands + 1
+      else if crossfade_option.is_some()
+        crossfade_command: orquium::MusicCrossfadeCommand = crossfade_option.value()
+        if assets.is_ready(crossfade_command.music.code())
+          inspection.playable_commands = inspection.playable_commands + 1
+        else
+          inspection.skipped_asset_commands = inspection.skipped_asset_commands + 1
       else if stop_music_option.is_some() or pause_option.is_some() or bus_option.is_some() or listener_option.is_some()
         inspection.playable_commands = inspection.playable_commands + 1
       else if spatial_option.is_some()
-        inspection.spatial_commands = inspection.spatial_commands + 1
+        spatial_command: orquium::SpatialSoundPlayCommand = spatial_option.value()
+        if assets.is_ready(spatial_command.sound.code())
+          inspection.playable_commands = inspection.playable_commands + 1
+        else
+          inspection.skipped_asset_commands = inspection.skipped_asset_commands + 1
       else
         inspection.malformed_commands = inspection.malformed_commands + 1
     index = index + size_t::from(1)

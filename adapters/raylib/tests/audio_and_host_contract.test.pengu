@@ -18,10 +18,12 @@ test_audio_inspection = -> void
   audio_frame.set_bus_volume(1, 0.7)
   audio_frame.set_paused( false)
   audio_frame.play_spatial_sound(sound, orquium::Vector3(1.0, 2.0, 3.0))
+  audio_frame.crossfade_music(music, 0.6, 0.5, 0.5, true)
+  audio_frame.set_listener(orquium::Vector3(0.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0))
   inspection = adapter::inspect_audio_frame(audio_frame, assets)
-  test::equal(inspection.playable_commands, 4, "ready play, ready music, bus and pause are playable")
+  test::equal(inspection.playable_commands, 7, "ready play, music, spatial, crossfade, listener, bus and pause are playable")
   test::equal(inspection.skipped_asset_commands, 1, "loading sound command is skipped")
-  test::equal(inspection.spatial_commands, 1, "spatial command reported separately")
+  test::equal(inspection.spatial_commands, 0, "spatial commands are playable in F6")
   test::equal(inspection.malformed_commands, 0, "no malformed audio commands")
 
 test_host_requests = -> void
@@ -42,11 +44,19 @@ test_host_requests = -> void
 test_capabilities = -> void
   capabilities = adapter::raylib_capabilities()
   test::equal(capabilities.maximum_voices, 32, "default voice limit")
-  test::equal(capabilities.maximum_lights, 0, "no 3D lights in F4")
+  test::equal(capabilities.maximum_lights, 4, "four 3D lights in F6")
   test::equal(capabilities.maximum_texture_size, 16384, "texture edge limit")
   test::is_true(capabilities.render_targets_supported, "render targets supported")
-  test::is_false(capabilities.spatial_audio_supported, "spatial audio unsupported")
-  test::is_false(capabilities.instancing_supported, "instancing unsupported")
+  test::is_true(capabilities.spatial_audio_supported, "spatial audio supported")
+  test::is_true(capabilities.instancing_supported, "instancing supported")
+  render_capabilities = adapter::raylib_render_3d_capabilities()
+  test::equal(render_capabilities.maximum_lights, 4, "render capability light limit")
+  test::equal(render_capabilities.maximum_instances, 256, "render capability instance limit")
+  test::is_true(render_capabilities.supports_material_tier(orquium::material_tier_unlit), "unlit tier supported")
+  test::is_true(render_capabilities.supports_material_tier(orquium::material_tier_lit_basic), "basic lit tier supported")
+  test::is_true(render_capabilities.viewport_supported, "viewport supported")
+  test::is_false(render_capabilities.custom_shaders_supported, "custom shaders rejected")
+  test::is_false(render_capabilities.depth_clear_supported, "depth clear rejected")
 
 main = -> void
   test_audio_inspection()
