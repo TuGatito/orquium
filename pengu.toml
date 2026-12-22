@@ -1,0 +1,8 @@
+[package]
+name = "orquium"
+version = "0.1.0"
+type = "lib"
+kind = "pengu"
+entry = "src/lib.pengu"
+description = "Backend-neutral, explicit data-oriented building blocks for serious PenguScript games and applications."
+license = "MIT"

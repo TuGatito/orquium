@@ -1,0 +1,278 @@
+# PenguScript Language Notes
+
+This file records the compiler and language behavior verified while building
+the F0 viability spikes with PenguScript 0.4.0 (toolchain 0.1.0). The notes
+explain why the public API shapes and internal patterns in Orquium look the way
+they do. Compiler diagnostics are shown in Spanish by the toolchain; source
+code, comments, tests and documentation remain in English.
+
+All examples below were exercised in `/tmp` probes or in `tests/spikes/`.
+Compiler behavior can evolve; re-run the spikes when the toolchain changes and
+update this file with the new evidence.
+
+## 1. Imported omens cannot be matched across realms
+
+An omen defined in another realm can be:
+
+- constructed by name (`module::Command::Variant(...)`);
+- passed as a value to functions and methods;
+- stored in fields, vectors and queues;
+- queried through methods defined on the omen in its own realm.
+
+A `match` outside the omen's defining realm is rejected, including through
+selective imports. A test helper attempting to match an imported `Screen` omen
+failed with:
+
+```text
+error[E0501]: «match» solo admite omens, se recibió «Screen»
+```
+
+The same match compiles inside the realm that defines the omen (including
+another file of the same realm).
+
+**Consequence for Orquium:** adapters and applications usually live in other
+realms from the core, so adapters must never depend on matching core-defined
+omens. Public commands that an adapter interprets use a tagged rune with
+realm-local accessor methods:
+
+- the core owns a public wrapper rune such as `DrawCommand`;
+- inside the core realm, accessor methods match a private discriminator and
+  return a typed optional payload, for example
+  `command.as_sprite() -> SpriteCommand?`;
+- adapters call accessors (`as_sprite`, `as_text`, and so on) and read public
+  payload fields;
+- callers append commands through typed list methods such as
+  `draw_list.push_sprite(...)` and do not assemble invalid variants.
+
+This is the same shape Tesela uses for `RenderCommand`: its adapter calls
+`as_rectangle()`, `as_text()` and other accessors instead of matching an
+imported command omen.
+
+User-defined omens — scene commands, scene events, application intents and
+screen markers — are defined in the user's own realm or a realm they control,
+so the user can match them exhaustively. Library-level input constants can be
+constructed and compared/queried, but user code should not be required to
+exhaustively match a library omen. This rule is part of the design in
+[DESIGN.md](DESIGN.md).
+
+## 2. Omen payload bindings are immutable
+
+Payload bindings introduced by `match` are const references. Mutating a scene
+stored inside an omen variant through a binding fails (for example calling a
+`mut` method on the bound payload gives `E0406`). Mutating a field of the omen
+through a method on `@` has the same limitation when the payload is behind an
+immutable binding.
+
+**Consequence for Orquium:**
+
+- Heavy mutable scenes do not live inside screen/mode omen variants.
+- The application keeps scenes in explicit fields and uses a small unit-valued
+  `Screen` omen to select behavior.
+- Pausing changes the screen marker while the play scene remains in its field.
+- Scene commands are popped from queues into typed mutable locals before scene
+  helpers are called; systems never mutate through an omen binding.
+
+F0 verifies this with `tests/spikes/application.test.pengu`: a `Pause` screen
+skips simulation while retaining the play scene, and resuming continues from
+the retained state.
+
+## 3. Rune fields are default-constructed before constructor bodies run
+
+For a rune with a constructor, fields are default-constructed before the
+constructor body assigns them. C++ code generation rejects a parent rune whose
+field type has no default constructor, even when the parent constructor
+assigns that field in its body.
+
+Observed failure: `EntityRegistry` and `ComponentPool` without default
+constructors could not be fields of `PlayScene`; `PlayScene` without a default
+constructor could not be a field of `Application`.
+
+**Consequence for Orquium:**
+
+- Container runes used as fields must provide a valid empty construction state.
+- Storage runes use an explicit **unbound** state (reserved world identifier
+  `0`). Unbound storage is inert: creation and insertion fail, and lookups are
+  empty. A parent scene constructor replaces unbound fields with bound ones
+  before exposing the scene.
+- Tests must verify that unbound storage cannot create entities or accept
+  components.
+- Applications should prefer always-constructed scene fields initialized with a
+  real world in the application constructor, resetting those scenes explicitly
+  when starting a new session, rather than holding partially initialized
+  optionals.
+
+Exact public constructor signatures and the unbound-state checks are finalized
+in F1.
+
+## 4. Fields and methods share a name namespace
+
+A private field and a public method with the same name collide. In F0, an
+`Application` field named `title` with a method `title()` made the method
+appear as private outside the realm and produced misleading C++ generation
+errors. An earlier probe produced a similar conflict for a field named `index`
+and a method `index()`.
+
+**Rule:** use distinct names, for example private storage fields
+`application_title`, `elapsed_frame_count`, `score_points` and accessor methods
+`title()`, `frames_elapsed()`, `total_score()`. Do not rely on overloading
+between a field and a method.
+
+## 5. Match branches and fallback syntax
+
+- All branches of a `match` must produce a common type, or all be void-like.
+  A branch ending in a call that returns a value makes the match non-void and
+  can fail when another branch is void. For effect-only matches, end each
+  branch with a declaration or another void statement, for example
+  `spawned_player = @spawn_player(x, y)` instead of leaving the call as the
+  branch result.
+- The fallback keyword is `else`, not `otherwise`. Using `otherwise` produces
+  a parse error that suggests `when` or `else`.
+- A match over a unit omen must still include all variants or an `else`
+  fallback. A match over an imported omen cannot be written at all (section 1).
+- Type inference for an omen value sometimes requires an explicitly typed
+  local before the match (`current: Screen = @screen`).
+- `_ = expression` is accepted in this toolchain for discarding a returned
+  value; several F0 tests use it for a call whose result is checked elsewhere.
+  Prefer a descriptive binding when it clarifies intent.
+
+## 6. Generic container results lose their concrete type in wrappers
+
+Calling a generic container method such as `Pool<T>.get`, `Queue<T>.pop` or
+`EventLog<T>.visible_at` through another rune method can infer the result as an
+unresolved `T?` instead of the concrete component or omen type. Assigning
+`.value()` directly to an explicitly typed local from that expression fails.
+
+**Verified workaround:**
+
+```pengu
+position_option = @positions.get(entity)
+if position_option.is_none()
+  return none
+position: Position = position_option.value()
+```
+
+The same pattern is used for queue results before `match` and for foreign
+rune values before accessing their fields. In tests, an optional returned by an
+application method needed an explicit type annotation before reading component
+fields:
+
+```pengu
+before_pause: scene_module::Position = application.play_player_position(entity).value()
+```
+
+Public APIs should return clear concrete types and examples should show the
+typed-local pattern where the compiler needs it. This is an inference
+limitation, not a reason to change storage semantics.
+
+## 7. Map insertion does not overwrite by key
+
+`map::insert(key, value)` does not replace an existing entry. Updating an
+existing key requires removing it first or assigning through an index update
+(`@map[key] = value`). In the sparse-set pool this caused stale dense indices
+during swap-remove until the implementation explicitly:
+
+1. updated the moved dense owner's sparse mapping by removing and reinserting
+   its key;
+2. erased the removed identity's mapping;
+3. cleaned any stale mapping for an older generation of the same slot before
+   inserting a new component.
+
+Any core structure that uses `map` for lookup tables must test replacement and
+swap-remove paths, not only fresh insertion.
+
+## 8. Ranges are inclusive unless written `..<`
+
+- `a..b` includes both bounds.
+- `a..<b` is half-open.
+
+A loop written as `for index in 0..#vector` panics at runtime on the final
+out-of-range index. Use `0..<#vector` for valid vector indices or a `while`
+loop that checks the length before indexing. F0 pools and registries use
+explicit `while` loops with checked length comparisons for dense traversal.
+
+`for` binds elements as read-only references by default and forbids structural
+mutation of the collection during traversal. Use copy-out/write-back with an
+index loop for pools and queue structural commands for creation/destruction.
+
+## 9. Rune methods, privacy and same-realm files
+
+- Methods live in an `enchanting Rune` block after the rune declaration; they
+  are not valid inside the rune body. The block repeats generic parameters,
+  for example `enchanting Pool<T>`.
+- Mutating methods are declared `mut name = (...) -> ...`; calling them on a
+  variable requires that variable to be mutable (`mut scene`). A mutable
+  function parameter must be requested at the call site with `mut`.
+- `private` is opt-in and realm-scoped. It works across multiple files that
+  declare the same realm: an opaque `EntityId` with a private constructor and
+  private fields can be constructed and inspected by `EntityRegistry` and
+  `ComponentPool` in sibling files of the same realm, while other realms cannot
+  fabricate identities. This is the foundation of the storage encapsulation.
+- Systems that need private scene fields must live in the same realm as the
+  scene, or the scene must expose public mutating methods that preserve its
+  invariants.
+- Constants or helper functions in the **same realm** called unqualified from a
+  rune constructor/method can fail C++ code generation (`E0803`, undeclared
+  initializer). The verified workaround is to place shared constants/helpers
+  in a separate module and import it with an alias, for example
+  `invoke "./constants" as constants`, then call `constants::initial_value()`
+  from the rune method. F0 keeps constants in imported support modules where
+  needed.
+
+## 10. Direct mutable systems and nested scene fields
+
+A top-level system with a mutable scene parameter works:
+
+```pengu
+movement_system = (mut scene: PlayScene, delta_time: double) -> void
+```
+
+Inside another rune method, a nested scene field can be borrowed mutably for
+the call:
+
+```pengu
+scene_module::movement_system(mut @play_scene, delta_time)
+```
+
+This compiled and ran in `tests/spikes/application.test.pengu`. It confirms the
+chosen application pattern: scenes remain explicit fields and systems mutate
+them in place without copying the whole scene or moving it through an omen.
+Function values still cannot carry mutable parameters, so schedules remain
+explicit sequences of direct calls; there is no stored function-value system
+list.
+
+## 11. Test harness and toolchain behavior
+
+- `pengu test <directory>` discovers `*.test.pengu` recursively. It expects a
+  directory, not a single file path; use `pengu run <file>` for one program.
+- Each `*.test.pengu` is a standalone program with `main` and imports
+  `std/test`. Verified assertions include `test::is_true`, `test::is_false`,
+  `test::equal`, `test::is_some` and `test::is_none`.
+- A passing test program prints nothing and exits successfully.
+- `pengu check <file>` works for the pure library entry point in the native
+  target. With `--target js`, the compiler checks a file as an executable entry
+  and reports a missing `main` for `src/lib.pengu`; JS portability is instead
+  checked through the standalone spike programs, which compile cleanly with
+  `pengu check --target js <test-file>`.
+- `src/lib.pengu` is a library entry point, so it is not meant to be run
+  directly unless a test program imports it.
+- Generated `.pengu-cache` directories are build artifacts and are ignored by
+  Git.
+
+## 12. Design checklist derived from these findings
+
+Before adding a public API or example, verify:
+
+1. Adapters never need `match` on a core-defined omen; commands use wrapper
+   runes and accessors.
+2. Mutable scene state lives in explicit fields, not in omen payloads.
+3. New rune fields have a valid empty/unbound construction path, and unbound
+   operations fail safely.
+4. Field names do not collide with method names.
+5. Every `match` branch has a consistent type and uses `else` where needed.
+6. Half-open loops use `..<`.
+7. Generic results that pass through wrappers are stored in explicitly typed
+   locals.
+8. Shared constants called from rune methods use a separate realm import.
+9. Sparse-set map updates handle replacement and stale generations.
+10. Tests cover lifecycle, stale identity, unbound state and cross-realm
+    boundary behavior, not only the happy path.

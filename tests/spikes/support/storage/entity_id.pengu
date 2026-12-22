@@ -1,0 +1,30 @@
+-- Spike support: opaque entity identity shared with registry and pools in one
+-- storage realm. Not a public production API; F1 replaces this experiment.
+
+realm orquium_spike_storage
+
+rune EntityId
+  private world_identifier: int
+  private slot: size_t
+  private generation_number: size_t
+
+  private constructor(world: int, index: size_t, generation: size_t)
+    @world_identifier = world
+    @slot = index
+    @generation_number = generation
+
+enchanting EntityId
+  world = -> int
+    @world_identifier
+
+  index = -> size_t
+    @slot
+
+  generation = -> size_t
+    @generation_number
+
+  belongs_to_world = (world: int) -> bool
+    @world_identifier == world
+
+  equals = (other: EntityId) -> bool
+    @world_identifier == other.world_identifier and @slot == other.slot and @generation_number == other.generation_number

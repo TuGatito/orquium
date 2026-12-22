@@ -1,0 +1,31 @@
+-- Spike support: double-buffered event log with explicit visibility publish.
+
+realm orquium_spike_flow
+
+rune EventLog<T>
+  private visible_items: vector<T>
+  private pending_items: vector<T>
+
+  constructor()
+    @visible_items = []
+    @pending_items = []
+
+enchanting EventLog<T>
+  mut emit = (event: T) -> void
+    @pending_items.push(event)
+
+  mut publish = -> void
+    @visible_items = @pending_items
+    @pending_items = []
+
+  visible_count = -> size_t
+    #@visible_items
+
+  pending_count = -> size_t
+    #@pending_items
+
+  visible_at = (index: size_t) -> T?
+    @visible_items.get(index)
+
+  mut clear_visible = -> void
+    @visible_items = []

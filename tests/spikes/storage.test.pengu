@@ -1,0 +1,91 @@
+-- F0 storage spike: private identity construction, generation checks, and a
+-- generic pool with non-default-constructible components.
+
+invoke "std/test"
+invoke "./support/storage/entity_registry" as registry_module
+invoke "./support/storage/component_pool" as pool_module
+
+test_registry_reuses_slot_with_new_generation = -> void
+  mut registry = registry_module::EntityRegistry(7)
+  first = registry.create().value()
+  test::is_true(first.belongs_to_world(7), "created entity belongs to registry world")
+  test::is_true(registry.destroy(first), "first destroy succeeds")
+  test::is_true( not registry.is_alive(first), "destroyed id is dead")
+  second = registry.create().value()
+  test::equal(first.index(), second.index(), "slot is reused")
+  test::is_true(first.generation() != second.generation(), "reused slot has a new generation")
+  test::is_true(registry.is_alive(second), "new id is alive")
+  test::is_true( not registry.is_alive(first), "old id stays dead")
+  test::equal(registry.alive_count(), size_t::from(1), "one entity is alive")
+
+test_retired_slot_is_not_reused = -> void
+  mut registry = registry_module::EntityRegistry(3, 2)
+  first = registry.create().value()
+  test::is_true(registry.destroy(first), "first destroy succeeds")
+  second = registry.create().value()
+  test::is_true(registry.destroy(second), "second destroy reaches generation limit")
+  test::is_true( not registry.destroy(second), "double destroy fails")
+  test::equal(registry.retired_count(), size_t::from(1), "exhausted slot retires")
+  third = registry.create().value()
+  test::is_true(third.index() != first.index(), "retired slot is not reused")
+
+test_foreign_world_ids_are_rejected = -> void
+  mut left = registry_module::EntityRegistry(1)
+  mut right = registry_module::EntityRegistry(2)
+  entity = left.create().value()
+  test::is_true(left.destroy(entity), "owner can destroy")
+  borrowed = left.create().value()
+  test::is_true( not right.is_alive(borrowed), "other registry rejects id")
+  test::is_true( not right.destroy(borrowed), "other registry cannot destroy")
+
+test_pool_insert_get_replace_and_swap_remove = -> void
+  mut registry = registry_module::EntityRegistry(9)
+  first = registry.create().value()
+  second = registry.create().value()
+  third = registry.create().value()
+  mut pool = pool_module::ComponentPool<pool_module::Position>(9)
+  test::is_true(pool.insert(first, pool_module::Position(1.0, 2.0)), "insert first")
+  test::is_true(pool.insert(second, pool_module::Position(3.0, 4.0)), "insert second")
+  test::is_true(pool.insert(third, pool_module::Position(5.0, 6.0)), "insert third")
+  test::equal(pool.length(), size_t::from(3), "three components stored")
+
+  first_position: pool_module::Position = pool.get(first).value()
+  test::equal(first_position.x, 1.0, "first x")
+  test::equal(first_position.y, 2.0, "first y")
+
+  test::is_true(pool.insert(second, pool_module::Position(30.0, 40.0)), "replace existing")
+  test::equal(pool.length(), size_t::from(3), "replace does not grow the pool")
+  replaced_position: pool_module::Position = pool.get(second).value()
+  test::equal(replaced_position.x, 30.0, "replaced x")
+
+  test::is_true(pool.remove(first), "remove first")
+  test::equal(pool.length(), size_t::from(2), "one component removed")
+  test::is_none(pool.get(first), "removed component is absent")
+  test::is_some(pool.get(second), "other entity remains after swap-remove")
+  test::is_some(pool.get(third), "last entity remains after swap-remove")
+  test::is_true(pool.remove(second), "remove second")
+  test::is_true(pool.remove(third), "remove third")
+  test::is_true( not pool.remove(third), "double remove fails")
+  test::is_none(pool.get(first), "old id stays absent after removal")
+
+test_pool_rejects_other_world_and_tracks_recycled_slot = -> void
+  mut registry = registry_module::EntityRegistry(4)
+  mut other_registry = registry_module::EntityRegistry(5)
+  entity = registry.create().value()
+  foreign = other_registry.create().value()
+  mut pool = pool_module::ComponentPool<pool_module::Position>(4)
+  test::is_false(pool.insert(foreign, pool_module::Position(1.0, 1.0)), "foreign world rejected")
+  test::is_true(pool.insert(entity, pool_module::Position(2.0, 2.0)), "same world accepted")
+  test::is_true(registry.destroy(entity), "destroy owner")
+  replacement = registry.create().value()
+  test::is_none(pool.get(replacement), "recycled slot does not expose old component")
+  test::is_true(pool.insert(replacement, pool_module::Position(7.0, 8.0)), "new id inserts cleanly")
+  test::is_none(pool.get(entity), "old id cannot read replacement component")
+
+-- Runner entry point for pengu test.
+main = -> void
+  test_registry_reuses_slot_with_new_generation()
+  test_retired_slot_is_not_reused()
+  test_foreign_world_ids_are_rejected()
+  test_pool_insert_get_replace_and_swap_remove()
+  test_pool_rejects_other_world_and_tracks_recycled_slot()

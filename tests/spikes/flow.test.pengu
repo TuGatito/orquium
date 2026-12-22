@@ -1,0 +1,52 @@
+-- F0 flow spike: generic FIFO queue and explicit-publish event log.
+
+invoke "std/test"
+invoke "./support/flow/queue" as queue_module
+invoke "./support/flow/event_log" as event_log_module
+
+test_queue_preserves_fifo_order = -> void
+  mut queue = queue_module::Queue<int>()
+  test::is_true(queue.is_empty(), "new queue is empty")
+  queue.push(10)
+  queue.push(20)
+  queue.push(30)
+  test::equal(queue.length(), size_t::from(3), "queue length")
+  test::equal(queue.pop().value(), 10, "pop first")
+  test::equal(queue.pop().value(), 20, "pop second")
+  test::equal(queue.length(), size_t::from(1), "queue length after pops")
+  test::equal(queue.pop().value(), 30, "pop last")
+  test::is_none(queue.pop(), "pop empty queue returns none")
+  test::is_true(queue.is_empty(), "queue is empty after drain")
+
+test_queue_clear_discards_pending_values = -> void
+  mut queue = queue_module::Queue<int>()
+  queue.push(1)
+  queue.push(2)
+  queue.clear()
+  test::is_true(queue.is_empty(), "clear empties queue")
+  test::is_none(queue.pop(), "cleared queue has no values")
+
+test_event_log_hides_pending_until_publish = -> void
+  mut events = event_log_module::EventLog<int>()
+  events.emit(7)
+  events.emit(9)
+  test::equal(events.pending_count(), size_t::from(2), "two pending events")
+  test::equal(events.visible_count(), size_t::from(0), "pending events are not visible")
+  events.publish()
+  test::equal(events.visible_count(), size_t::from(2), "published events are visible")
+  test::equal(events.pending_count(), size_t::from(0), "publish drains pending buffer")
+  test::equal(events.visible_at(size_t::from(0)).value(), 7, "first published event")
+  test::equal(events.visible_at(size_t::from(1)).value(), 9, "second published event")
+  test::is_none(events.visible_at(size_t::from(2)), "out-of-range visible event")
+  events.emit(11)
+  test::equal(events.visible_count(), size_t::from(2), "old batch remains visible until publish")
+  events.publish()
+  test::equal(events.visible_count(), size_t::from(1), "new publish replaces visible batch")
+  test::equal(events.visible_at(size_t::from(0)).value(), 11, "new visible event")
+  events.clear_visible()
+  test::equal(events.visible_count(), size_t::from(0), "visible batch can be cleared")
+
+main = -> void
+  test_queue_preserves_fifo_order()
+  test_queue_clear_discards_pending_values()
+  test_event_log_hides_pending_until_publish()

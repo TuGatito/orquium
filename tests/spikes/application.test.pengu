@@ -1,0 +1,77 @@
+-- F0 application spike: screen transitions keep mutable scene state in explicit
+-- fields, pause skips simulation, systems mutate the nested scene in place and
+-- persistent application state survives screen changes.
+
+invoke "std/test"
+invoke "./support/application/application" as application_module
+invoke "./support/scene/play_scene" as scene_module
+
+test_screen_transitions_are_explicit = -> void
+  mut application = application_module::Application(17, "Orquium")
+  test::equal(application.title(), "Orquium", "title is stored")
+  test::is_false(application.is_playing(), "application starts outside play")
+  test::is_true(application.is_in_menu(), "application starts in menu")
+
+  application.begin_play()
+  test::is_true(application.is_playing(), "begin_play enters play")
+  test::is_false(application.is_in_menu(), "leaving menu clears menu marker")
+  test::is_true(application.pause(), "pause succeeds while playing")
+  test::is_false(application.pause(), "double pause fails")
+  test::is_true(application.resume(), "resume succeeds while paused")
+  test::is_false(application.resume(), "double resume fails")
+  application.return_to_menu()
+  test::is_false(application.is_playing(), "return_to_menu leaves play")
+  test::is_true(application.is_in_menu(), "return_to_menu enters menu")
+  test::is_false(application.pause(), "cannot pause outside play")
+
+test_pause_skips_simulation_and_retains_scene = -> void
+  mut application = application_module::Application(23, "Paused Game")
+  application.begin_play()
+  entity = application.spawn_play_player(5.0, 7.0).value()
+  application.enqueue_play_move(entity, 2.0, 4.0)
+  test::equal(application.apply_play_commands(size_t::from(1)), size_t::from(1), "move command applied")
+
+  application.step(0.5)
+  before_pause: scene_module::Position = application.play_player_position(entity).value()
+  test::equal(before_pause.x, 6.0, "playing step moves x")
+  test::equal(before_pause.y, 9.0, "playing step moves y")
+
+  test::is_true(application.pause(), "pause succeeds")
+  frames_before_pause_step = application.frames_elapsed()
+  application.step(4.0)
+  during_pause: scene_module::Position = application.play_player_position(entity).value()
+  test::equal(during_pause.x, 6.0, "paused step does not move x")
+  test::equal(during_pause.y, 9.0, "paused step does not move y")
+  test::equal(application.frames_elapsed(), frames_before_pause_step + size_t::from(1), "frame counter still advances")
+
+  test::is_true(application.resume(), "resume succeeds")
+  application.step(1.0)
+  after_resume: scene_module::Position = application.play_player_position(entity).value()
+  test::equal(after_resume.x, 8.0, "resumed step moves x")
+  test::equal(after_resume.y, 13.0, "resumed step moves y")
+  test::equal(application.alive_play_players(), size_t::from(1), "paused scene is retained")
+
+test_persistent_application_state_survives_screen_changes = -> void
+  mut application = application_module::Application(31, "Persistent")
+  application.add_score(4)
+  application.begin_play()
+  spawned = application.spawn_play_player(1.0, 2.0).value()
+  test::is_some(application.play_player_position(spawned), "player exists")
+  application.step(0.25)
+
+  application.pause()
+  application.step(0.25)
+  application.return_to_menu()
+  test::equal(application.total_score(), 4, "score survives pause and menu")
+  test::equal(application.title(), "Persistent", "title survives screen changes")
+  test::equal(application.frames_elapsed(), size_t::from(2), "frame count persists")
+
+  application.begin_play()
+  test::equal(application.alive_play_players(), size_t::from(0), "new play starts with a fresh scene")
+  test::is_none(application.play_player_position(spawned), "old scene entity is gone after restart")
+  test::equal(application.total_score(), 4, "score survives scene restart")
+
+main = -> void
+  test_screen_transitions_are_explicit()
+  test_pause_skips_simulation_and_retains_scene()
+  test_persistent_application_state_survives_screen_changes()

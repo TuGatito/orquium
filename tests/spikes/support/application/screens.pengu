@@ -1,0 +1,11 @@
+-- Spike support: unit-valued screen markers. Heavier scene state lives in the
+-- application rune so systems can mutate it without opaque omen payloads.
+
+realm orquium_spike_application
+
+omen Screen
+  Loading
+  Menu
+  Play
+  Pause
+  Editor

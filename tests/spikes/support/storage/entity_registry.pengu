@@ -1,0 +1,68 @@
+-- Spike support: generational entity registry storing opaque IDs.
+
+realm orquium_spike_storage
+
+invoke "./entity_id" as identity
+
+rune EntityRegistry
+  private world_identifier: int
+  private generation_limit: size_t
+  private generations: vector<size_t>
+  private alive_flags: vector<int>
+  private free_indices: vector<size_t>
+
+  constructor(world: int = 0, generation_limit: size_t = 1000)
+    @world_identifier = world
+    @generation_limit = generation_limit
+    @generations = []
+    @alive_flags = []
+    @free_indices = []
+
+enchanting EntityRegistry
+  alive_count = -> size_t
+    mut total = size_t::from(0)
+    for flag in @alive_flags
+      if flag == 1
+        total = total + 1
+    total
+
+  is_alive = (entity: identity::EntityId) -> bool
+    if not entity.belongs_to_world(@world_identifier)
+      return false
+    index = entity.index()
+    if index >= #@generations
+      return false
+    if @alive_flags[index] == 0
+      return false
+    @generations[index] == entity.generation()
+
+  mut create = -> identity::EntityId?
+    if #@free_indices > 0
+      last_position = #@free_indices - 1
+      index = @free_indices[last_position]
+      @free_indices.remove_at(last_position)
+      @alive_flags[index] = 1
+      return identity::EntityId(@world_identifier, index, @generations[index])
+    index = #@generations
+    generation = size_t::from(1)
+    @generations.push(generation)
+    @alive_flags.push(1)
+    identity::EntityId(@world_identifier, index, generation)
+
+  mut destroy = (entity: identity::EntityId) -> bool
+    if not @is_alive(entity)
+      return false
+    index = entity.index()
+    @alive_flags[index] = 0
+    next_generation = @generations[index] + 1
+    @generations[index] = next_generation
+    if next_generation <= @generation_limit
+      @free_indices.push(index)
+    true
+
+  retired_count = -> size_t
+    mut total = size_t::from(0)
+    for i in 0..<#@generations
+      if @alive_flags[i] == 0 and @generations[i] > @generation_limit
+        total = total + 1
+    total

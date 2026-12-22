@@ -1,0 +1,67 @@
+-- F0 scene spike: explicit scene fields, command queue application, event
+-- publication, spawn/despawn cleanup and a direct mut scene system function.
+
+invoke "std/test"
+invoke "./support/scene/play_scene" as scene_module
+
+test_scene_spawn_move_and_despawn = -> void
+  mut scene = scene_module::PlayScene(42)
+  entity = scene.spawn_player(10.0, 20.0).value()
+  test::equal(scene.alive_players(), size_t::from(1), "one player spawned")
+  initial_position: scene_module::Position = scene.player_position(entity).value()
+  test::equal(initial_position.x, 10.0, "initial x")
+  test::equal(initial_position.y, 20.0, "initial y")
+
+  scene.enqueue(scene_module::SceneCommand::MovePlayer(entity, 3.0, 4.0))
+  test::equal(scene.apply_commands(size_t::from(1)), size_t::from(1), "one command applied")
+  scene_module::movement_system( mut scene, 0.5)
+  moved_position: scene_module::Position = scene.player_position(entity).value()
+  test::equal(moved_position.x, 11.5, "moved x")
+  test::equal(moved_position.y, 22.0, "moved y")
+
+  test::is_true(scene.despawn_player(entity), "despawn succeeds")
+  test::is_false(scene.despawn_player(entity), "double despawn fails")
+  test::is_false(scene.move_player(entity, 1.0, 1.0), "dead player cannot move")
+  test::equal(scene.alive_players(), size_t::from(0), "no players remain")
+  test::is_none(scene.player_position(entity), "despawn removes components")
+
+test_command_budget_is_respected = -> void
+  mut scene = scene_module::PlayScene(7)
+  scene.enqueue(scene_module::SceneCommand::SpawnPlayer(1.0, 1.0))
+  scene.enqueue(scene_module::SceneCommand::SpawnPlayer(2.0, 2.0))
+  test::equal(scene.apply_commands(size_t::from(1)), size_t::from(1), "one command consumed")
+  test::equal(scene.alive_players(), size_t::from(1), "one player exists after one command")
+  test::equal(scene.apply_commands(size_t::from(10)), size_t::from(1), "remaining command consumed")
+  test::equal(scene.alive_players(), size_t::from(2), "two players exist")
+  test::equal(scene.apply_commands(size_t::from(10)), size_t::from(0), "empty queue applies nothing")
+
+test_stale_commands_do_not_resurrect_entities = -> void
+  mut scene = scene_module::PlayScene(11)
+  entity = scene.spawn_player(4.0, 5.0).value()
+  test::is_true(scene.despawn_player(entity), "initial despawn succeeds")
+  scene.enqueue(scene_module::SceneCommand::MovePlayer(entity, 9.0, 9.0))
+  scene.enqueue(scene_module::SceneCommand::DespawnPlayer(entity))
+  test::equal(scene.apply_commands(size_t::from(10)), size_t::from(2), "stale commands are consumed")
+  test::equal(scene.alive_players(), size_t::from(0), "stale commands do not create entities")
+  replacement = scene.spawn_player(1.0, 2.0).value()
+  test::is_none(scene.player_position(entity), "old id cannot read replacement components")
+  test::is_some(scene.player_position(replacement), "new id reads its own components")
+
+test_events_require_explicit_publish = -> void
+  mut scene = scene_module::PlayScene(3)
+  entity = scene.spawn_player(0.0, 0.0).value()
+  test::equal(scene.tick_events(), size_t::from(0), "spawn event is pending")
+  scene.publish_events()
+  test::equal(scene.tick_events(), size_t::from(1), "spawn event is visible after publish")
+  scene.enqueue(scene_module::SceneCommand::MovePlayer(entity, 1.0, 0.0))
+  _ = scene.apply_commands(size_t::from(1))
+  scene_module::movement_system( mut scene, 1.0)
+  test::equal(scene.tick_events(), size_t::from(1), "movement event is pending")
+  scene.publish_events()
+  test::equal(scene.tick_events(), size_t::from(1), "only new movement event is visible")
+
+main = -> void
+  test_scene_spawn_move_and_despawn()
+  test_command_budget_is_respected()
+  test_stale_commands_do_not_resurrect_entities()
+  test_events_require_explicit_publish()

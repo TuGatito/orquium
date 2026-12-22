@@ -1,0 +1,92 @@
+-- Spike support: a generic sparse-set component pool. Components deliberately
+-- have no default constructor, proving the pool does not require one.
+
+realm orquium_spike_storage
+
+invoke "./entity_id" as identity
+
+rune Position
+  x: double
+  y: double
+
+  constructor(x: double, y: double)
+    @x = x
+    @y = y
+
+rune ComponentPool<T>
+  private owner_world: int
+  private sparse: map<size_t, size_t>
+  private components: vector<T>
+  private owners: vector<identity::EntityId>
+
+  constructor(owner_world: int = 0)
+    @owner_world = owner_world
+    @sparse = map<size_t, size_t>{}
+    @components = []
+    @owners = []
+
+enchanting ComponentPool<T>
+  world = -> int
+    @owner_world
+
+  length = -> size_t
+    #@components
+
+  private find_dense_index = (entity: identity::EntityId) -> size_t?
+    if not entity.belongs_to_world(@owner_world)
+      return none
+    sparse_index = @sparse.get(entity.index())
+    if sparse_index.is_none()
+      return none
+    dense_index = sparse_index.value()
+    stored = @owners[dense_index]
+    if stored.generation() != entity.generation()
+      return none
+    dense_index
+
+  private mut remove_dense = (dense_index: size_t) -> void
+    last_index = #@components - 1
+    if dense_index != last_index
+      moved_component = @components[last_index]
+      moved_owner = @owners[last_index]
+      @components[dense_index] = moved_component
+      @owners[dense_index] = moved_owner
+      @sparse.remove(moved_owner.index())
+      @sparse.insert(moved_owner.index(), dense_index)
+    @components.remove_at(last_index)
+    @owners.remove_at(last_index)
+
+  get = (entity: identity::EntityId) -> T?
+    dense_index = @find_dense_index(entity)
+    if dense_index.is_none()
+      return none
+    @components.get(dense_index.value())
+
+  mut insert = (entity: identity::EntityId, component: T) -> bool
+    if not entity.belongs_to_world(@owner_world)
+      return false
+    existing = @find_dense_index(entity)
+    if existing.is_some()
+      @components[existing.value()] = component
+      return true
+    stale = @sparse.get(entity.index())
+    if stale.is_some()
+      @remove_dense(stale.value())
+    dense_index = #@components
+    @sparse.remove(entity.index())
+    @sparse.insert(entity.index(), dense_index)
+    @components.push(component)
+    @owners.push(entity)
+    true
+
+  mut remove = (entity: identity::EntityId) -> bool
+    dense_index_option = @find_dense_index(entity)
+    if dense_index_option.is_none()
+      return false
+    dense_index = dense_index_option.value()
+    @remove_dense(dense_index)
+    @sparse.remove(entity.index())
+    true
+
+  entity_at = (dense_index: size_t) -> identity::EntityId?
+    @owners.get(dense_index)

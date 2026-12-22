@@ -1,0 +1,143 @@
+-- Spike support: user-defined scene with explicit pools, command queue, event
+-- log and direct system functions. This is an experiment, not production API.
+
+realm orquium_spike_scene
+
+invoke "../storage/entity_registry" as registry_module
+invoke "../storage/component_pool" as pool_module
+invoke "../storage/entity_id" as identity
+invoke "../flow/queue" as queue_module
+invoke "../flow/event_log" as event_log_module
+
+rune Position
+  x: double
+  y: double
+
+  constructor(x: double, y: double)
+    @x = x
+    @y = y
+
+rune Velocity
+  horizontal: double
+  vertical: double
+
+  constructor(horizontal: double, vertical: double)
+    @horizontal = horizontal
+    @vertical = vertical
+
+omen SceneCommand
+  SpawnPlayer(double, double)
+  MovePlayer(identity::EntityId, double, double)
+  DespawnPlayer(identity::EntityId)
+
+omen SceneEvent
+  PlayerSpawned(identity::EntityId)
+  PlayerMoved(identity::EntityId)
+  PlayerDespawned(identity::EntityId)
+
+rune PlayScene
+  private registry: registry_module::EntityRegistry
+  private positions: pool_module::ComponentPool<Position>
+  private velocities: pool_module::ComponentPool<Velocity>
+  private commands: queue_module::Queue<SceneCommand>
+  private events: event_log_module::EventLog<SceneEvent>
+
+  constructor(world: int = 0)
+    @registry = registry_module::EntityRegistry(world)
+    @positions = pool_module::ComponentPool<Position>(world)
+    @velocities = pool_module::ComponentPool<Velocity>(world)
+    @commands = queue_module::Queue<SceneCommand>()
+    @events = event_log_module::EventLog<SceneEvent>()
+
+enchanting PlayScene
+  mut enqueue = (command: SceneCommand) -> void
+    @commands.push(command)
+
+  mut spawn_player = (x: double, y: double) -> identity::EntityId?
+    entity = @registry.create()
+    if entity.is_none()
+      return none
+    identifier = entity.value()
+    if not @positions.insert(identifier, Position(x, y))
+      @registry.destroy(identifier)
+      return none
+    if not @velocities.insert(identifier, Velocity(0.0, 0.0))
+      @positions.remove(identifier)
+      @registry.destroy(identifier)
+      return none
+    @events.emit(SceneEvent::PlayerSpawned(identifier))
+    identifier
+
+  mut despawn_player = (entity: identity::EntityId) -> bool
+    if not @registry.is_alive(entity)
+      return false
+    @positions.remove(entity)
+    @velocities.remove(entity)
+    if not @registry.destroy(entity)
+      return false
+    @events.emit(SceneEvent::PlayerDespawned(entity))
+    true
+
+  mut move_player = (entity: identity::EntityId, horizontal: double, vertical: double) -> bool
+    if not @registry.is_alive(entity)
+      return false
+    @velocities.insert(entity, Velocity(horizontal, vertical))
+    true
+
+  mut apply_commands = (budget: size_t) -> size_t
+    mut applied: size_t = 0
+    while applied < budget
+      command_option = @commands.pop()
+      if command_option.is_none()
+        break
+      command: SceneCommand = command_option.value()
+      match command
+        when SpawnPlayer(x, y)
+          spawned_player = @spawn_player(x, y)
+        when MovePlayer(entity, horizontal, vertical)
+          moved_player = @move_player(entity, horizontal, vertical)
+        when DespawnPlayer(entity)
+          despawned_player = @despawn_player(entity)
+      applied = applied + 1
+    applied
+
+  mut publish_events = -> void
+    @events.publish()
+
+  alive_players = -> size_t
+    @registry.alive_count()
+
+  player_position = (entity: identity::EntityId) -> Position?
+    position_option = @positions.get(entity)
+    if position_option.is_none()
+      return none
+    position: Position = position_option.value()
+    position
+
+  tick_events = -> size_t
+    @events.visible_count()
+
+  event_at = (index: size_t) -> SceneEvent?
+    event_option = @events.visible_at(index)
+    if event_option.is_none()
+      return none
+    event: SceneEvent = event_option.value()
+    event
+
+-- Direct system function: no stored callback and no dynamic dispatch.
+-- Uses copy-out, compute, write-back so no pool reference is held across calls.
+movement_system = ( mut scene: PlayScene, delta_time: double) -> void
+  mut index: size_t = 0
+  while index < scene.positions.length()
+    entity_option = scene.positions.entity_at(index)
+    if entity_option.is_some()
+      entity: identity::EntityId = entity_option.value()
+      position_option = scene.positions.get(entity)
+      velocity_option = scene.velocities.get(entity)
+      if position_option.is_some() and velocity_option.is_some()
+        old_position: Position = position_option.value()
+        velocity: Velocity = velocity_option.value()
+        moved_position = Position(old_position.x + velocity.horizontal * delta_time, old_position.y + velocity.vertical * delta_time)
+        scene.positions.insert(entity, moved_position)
+        scene.events.emit(SceneEvent::PlayerMoved(entity))
+    index = index + 1

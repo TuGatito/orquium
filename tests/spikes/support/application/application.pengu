@@ -1,0 +1,108 @@
+-- Spike support: application rune with persistent state, a screen marker omen
+-- and an explicit play scene. Screen changes never own the mutable scene.
+
+realm orquium_spike_application
+
+invoke "../scene/play_scene" as scene_module
+invoke "../storage/entity_id" as identity
+invoke "./screens" as screens_module
+
+rune Application
+  private application_title: string
+  private screen: screens_module::Screen
+  private world_identifier: int
+  private elapsed_frame_count: size_t
+  private score_points: int
+  private play_scene: scene_module::PlayScene
+
+  constructor(world_identifier: int, title: string)
+    @application_title = title
+    @screen = screens_module::Screen::Menu
+    @world_identifier = world_identifier
+    @elapsed_frame_count = size_t::from(0)
+    @score_points = 0
+    @play_scene = scene_module::PlayScene(world_identifier)
+
+enchanting Application
+  current_screen = -> screens_module::Screen
+    @screen
+
+  title = -> string
+    @application_title
+
+  frames_elapsed = -> size_t
+    @elapsed_frame_count
+
+  total_score = -> int
+    @score_points
+
+  mut add_score = (points: int) -> void
+    @score_points = @score_points + points
+
+  mut begin_play = -> void
+    @play_scene = scene_module::PlayScene(@world_identifier)
+    @screen = screens_module::Screen::Play
+
+  mut pause = -> bool
+    current: screens_module::Screen = @screen
+    match current
+      when Play
+        @screen = screens_module::Screen::Pause
+        true
+      else
+        false
+
+  mut resume = -> bool
+    current: screens_module::Screen = @screen
+    match current
+      when Pause
+        @screen = screens_module::Screen::Play
+        true
+      else
+        false
+
+  mut return_to_menu = -> void
+    @screen = screens_module::Screen::Menu
+
+  is_playing = -> bool
+    current: screens_module::Screen = @screen
+    match current
+      when Play
+        true
+      else
+        false
+
+  is_in_menu = -> bool
+    current: screens_module::Screen = @screen
+    match current
+      when Menu
+        true
+      else
+        false
+
+  mut spawn_play_player = (x: double, y: double) -> identity::EntityId?
+    @play_scene.spawn_player(x, y)
+
+  mut enqueue_play_move = (entity: identity::EntityId, horizontal: double, vertical: double) -> void
+    @play_scene.enqueue(scene_module::SceneCommand::MovePlayer(entity, horizontal, vertical))
+
+  mut apply_play_commands = (budget: size_t) -> size_t
+    @play_scene.apply_commands(budget)
+
+  mut step = (delta_time: double) -> void
+    @elapsed_frame_count = @elapsed_frame_count + size_t::from(1)
+    current: screens_module::Screen = @screen
+    match current
+      when Play
+        scene_module::movement_system( mut @play_scene, delta_time)
+      else
+        paused_frame = true
+
+  mut play_player_position = (entity: identity::EntityId) -> scene_module::Position?
+    @play_scene.player_position(entity)
+
+  alive_play_players = -> size_t
+    @play_scene.alive_players()
+
+  mut publish_play_events = -> void
+    @play_scene.publish_events()

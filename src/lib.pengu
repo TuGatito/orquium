@@ -1,0 +1,18 @@
+-- Orquium public entry point.
+--
+-- Orquium is a pure PenguScript library for explicit, data-oriented game and
+-- application code. The v1 core owns deterministic data primitives and
+-- backend-neutral frame contracts. Backends live in separate adapter packages
+-- and never become dependencies of this module.
+--
+-- This file currently contains the F0 package skeleton. Public modules are
+-- added by later implementation phases as described in docs/DESIGN.md.
+
+realm orquium
+
+-- Returns the library version from the package manifest convention.
+--
+-- F0 exposes only this identity probe so tooling can verify that the pure
+-- package compiles, links against the standard library, and produces docs.
+identity = -> string
+  "0.1.0"

@@ -1,0 +1,749 @@
+# Orquium v1 Design
+
+## 1. Purpose
+
+Orquium is a pure PenguScript library for building serious games and
+applications with explicit data-oriented code. The application owns the main
+loop, the scene data and the order in which systems run. Orquium supplies safe
+storage primitives, deterministic frame boundaries and backend-neutral
+descriptions of input, rendering, UI claims, assets and audio.
+
+The design targets the current PenguScript language (0.4.0) without compiler
+changes. Language constraints discovered during F0 are part of the contract,
+not incidental details; see [LANGUAGE_NOTES.md](LANGUAGE_NOTES.md).
+
+## 2. Design rules
+
+1. **Explicit state.** Scenes are runes with named component pools, resources,
+   command queues, event logs and draw lists. There is no heterogeneous world,
+   runtime type registry or `get<T>()`.
+2. **Explicit control flow.** Systems are direct functions called in a visible
+   order. There is no runtime system scheduler, hidden lifecycle discovery or
+   stored callback collection.
+3. **Deferred structural change.** Spawning, despawning and adding or removing
+   components go through command values applied at named synchronization
+   points. No structure changes while a pool is being traversed.
+4. **Values at boundaries.** Components, commands, events and render/audio
+   descriptions contain values, small identifiers and opaque handles. They
+   never contain references, pointers, backend objects or callbacks.
+5. **Safe failure.** Invalid identities, stale handles, foreign worlds, unbound
+   storage and exhausted budgets are reported through return values and
+   diagnostics. They do not corrupt state.
+6. **Backend neutrality.** The core package imports no backend, UI library or
+   native module. Adapters translate neutral values into platform operations.
+7. **Single-threaded v1.** Systems run sequentially. Parallel scheduling is not
+   part of the contract.
+8. **No language workarounds leaked to users.** Compiler limitations are
+   contained in documented API shapes and patterns.
+
+## 3. Package layers
+
+- `orquium` — pure core in this repository. Contains storage, flow, time,
+  input, math, render, audio, assets, UI claims, random generation and
+  diagnostics.
+- `orquium-kit` — optional pure helpers composed from the core.
+- `orquium-headless` — pure simulated host for deterministic tests, replay and
+  automation.
+- `orquium-raylib` — separate `kind = "cpp"` adapter for windowing, GPU,
+  audio and asset loading.
+- `orquium-tesela` — pure integration that maps Tesela UI to core input,
+  claims and draw commands.
+
+The core never imports an adapter. An application imports the core and the
+adapters it chooses, and only its backend entry point knows the adapter types.
+See [ADR 0001](ADR/0001-package-organization.md).
+
+## 4. Terms
+
+- **World** — one isolated entity and component namespace identified by a
+  positive integer.
+- **Entity** — an opaque identity with an associated generation.
+- **Component** — a user-defined value stored in a typed `Pool<T>`.
+- **Scene** — a user-defined rune that owns one world's registry, pools,
+  resources and transient communication values.
+- **System** — a direct function that reads or mutates scene state.
+- **Command** — a deferred structural or logical request stored in a
+  `Queue<T>`.
+- **Event** — a small value published through an `EventLog<T>` for observers.
+- **Screen** — a small application-level marker describing which mode is
+  active.
+- **Application** — a user-defined rune holding persistent state, explicit
+  scenes and the active screen.
+- **Host** — code that polls the platform and presents output (backend or
+  headless simulator).
+- **Adapter** — a package that implements the host for one backend.
+
+## 5. Identity and worlds
+
+### 5.1 World identifiers
+
+- A world identifier is a positive integer in the public API.
+- Identifier `0` is reserved for the **unbound** state required when the
+  compiler default-constructs rune fields before a constructor body assigns
+  them. Unbound storage is inert: it creates no entities, accepts no inserts
+  and appears empty.
+- Applications allocate distinct positive world identifiers for distinct
+  scenes when isolation matters. A world identifier is a value, not a
+  reference to allocated memory.
+- An entity, pool or lookup belonging to another world is rejected.
+
+### 5.2 Entity identity
+
+`EntityId` is an opaque value with three private pieces of data:
+
+- world identifier;
+- storage slot index;
+- generation number.
+
+Only the owning `EntityRegistry` constructs an `EntityId`. Public operations
+can query the world, index and generation and compare identities, but cannot
+fabricate one or mutate its fields.
+
+Generations start at `1`. When an entity is destroyed, the current generation
+is incremented before the slot can be reused. A slot is retired permanently
+once incrementing would exceed the configured generation limit; it is never
+recycled back to generation `1`. Reusing a slot therefore always produces an
+identity different from every earlier identity for that slot.
+
+The consequences are:
+
+- An old identity can never address a newer entity in the same slot.
+- Repeated despawn/spawn cycles eventually retire slots instead of silently
+  aliasing.
+- `EntityRegistry` tracks alive and retired slots separately. Retired slots
+  count against slot storage and are not returned by creation.
+- A registry that reaches its generation limit for a slot keeps functioning
+  for other slots; exhaustion is a per-slot condition.
+
+### 5.3 EntityRegistry
+
+Responsibilities:
+
+- create identities for its world;
+- destroy live identities exactly once;
+- report whether an identity is alive and belongs to this world;
+- provide live and retired counts;
+- provide deterministic access to live identities by index for diagnostics and
+  stable ordering;
+- return dead, foreign, already-destroyed or unbound state as a value.
+
+Required semantics:
+
+- `create()` returns an optional identity. It returns no value when the
+  registry is unbound or cannot allocate a slot.
+- `destroy(identity)` returns `true` only for an alive identity of this world.
+  It invalidates the identity before that slot can be reused.
+- `is_alive(identity)` checks world membership, slot bounds, generation and
+  alive state.
+- Creating an entity does not automatically create components. The scene's
+  spawn helper is responsible for inserting all required components and
+  rolling back on failure.
+- Iterating live identities does not promise insertion order across
+  destruction. When order affects simulation or rendering, callers sort by a
+  stable key such as the identity value or maintain their own ordered list.
+- The registry may be default-constructed only as an unbound placeholder for
+  rune composition. Public mutating operations reject it until replaced by a
+  bound registry; an unbound registry is never exposed by a properly
+  constructed scene.
+
+### 5.4 Entity lifecycle protocol
+
+A scene centralizes spawn and despawn in helper methods. Systems enqueue
+commands that invoke those helpers; the helpers are also available for setup
+code during scene initialization.
+
+**Spawn helper**
+
+1. Ask the registry for a new identity.
+2. Insert every required component into its pool.
+3. If any insertion fails, remove the components already inserted and destroy
+   the identity; do not expose a partially initialized entity.
+4. Emit a spawn event only after all required components exist.
+
+The returned identity is only valid after step 4. A failed spawn returns no
+value and leaves no live entity behind.
+
+**Despawn helper**
+
+1. Validate that the identity is alive in the registry.
+2. Remove the identity from every pool that can contain it. Removal of an
+   absent component is not an error.
+3. Destroy the identity in the registry.
+4. Emit a despawn event after invalidation.
+
+Removing before invalidation ensures a despawned identity cannot observe or
+keep components attached. If a pool removal unexpectedly fails, the scene
+validator and diagnostics report an invariant violation; the helper does not
+silently leave a live identity with inconsistent storage.
+
+**Same-frame and stale commands**
+
+Commands are applied in FIFO order at a synchronization point. There is no
+special resurrection rule:
+
+- A command mentioning a dead, foreign or old-generation identity is consumed
+  and ignored, and the scene increments a stale-command diagnostic.
+- A despawn command followed later by a spawn request creates a new identity
+  when the spawn executes.
+- A spawn command creates its identity when it executes; later commands can
+  reference it only if the application already knows that identity.
+- A destroy request for an identity that does not exist yet is ignored at that
+  point in the queue; a later spawn is not cancelled.
+- Commands enqueued while a drain is running are appended and wait for the
+  next drain.
+
+## 6. Component storage
+
+### 6.1 Pool<T>
+
+`Pool<T>` is a typed sparse set:
+
+- a sparse map from entity slot to dense index;
+- a dense vector of components;
+- a dense vector of owning `EntityId` values.
+
+The dense owner vector stores the full identity, including world and
+generation, so every lookup validates generation and world, not only the slot.
+The pool stores its owning world identifier and rejects inserts or lookups for
+another world.
+
+Operations:
+
+- **insert(identity, component)** — inserts a new component or replaces the
+  component of a currently stored identity. Before inserting, it cleans any
+  stale sparse mapping left by an older generation of the same slot. It
+  returns a boolean and does not require `T` to be default-constructible.
+- **get(identity)** — returns an optional copy of the component only when the
+  identity belongs to this world and matches the stored generation.
+- **remove(identity)** — removes the component if present and returns whether
+  anything was removed.
+- **entity_at(index)** — returns the dense owner identity at an index for
+  iteration, or no value if out of range.
+- **length()** — number of stored components.
+- **clear()** — removes all entries and returns the pool to an empty state for
+  its world.
+
+Removal uses swap-remove: the last dense entry moves into the removed entry's
+position, its sparse mapping is updated, and the removed mapping is erased.
+This is O(1) expected time but does **not** preserve insertion order. A dense
+traversal of the same pool is deterministic for the same sequence of
+operations, but order-sensitive gameplay must sort by identity or keep its own
+ordered list.
+
+`Pool<T>` does not know whether an identity is still alive in a registry. It
+validates only its own stored identities. Scene despawn helpers must remove
+every component before destroying an identity, and a scene validator checks
+that no pool contains a dead identity. A pool lookup for an identity that was
+never stored or is retired returns no value, but full liveness validation
+belongs to the registry and scene helper.
+
+### 6.2 Access and mutation pattern
+
+Pools return copied component values for reading. Systems use the copy →
+compute → write-back pattern:
+
+1. read a component or two from their pools;
+2. compute a new value;
+3. replace the relevant components with `insert`;
+4. release all temporary values before continuing.
+
+Holding a component reference across calls that mutate the same scene is not
+part of the public usage pattern. The borrow checker is conservative, and
+references escaping into components or commands are forbidden. Components are
+expected to be small values suitable for copying; large payloads are stored in
+assets and referenced through handles.
+
+Iteration obtains an identity from a dense owner index, looks up the component
+values it needs, computes one entity at a time, and writes each result back.
+Structural changes generated during traversal are queued and applied later.
+
+### 6.3 Capacity and allocation
+
+V1 uses dynamic storage from the standard library. There is no fixed-capacity
+pool contract and no allocator parameter. Pools grow as needed; the language
+does not provide const generics for capacity-parameterized runes. Capacity
+hints are deliberately deferred: if the standard library exposes reliable
+reservation, an optional hint can be added without changing semantics.
+Capacity-neutral APIs keep the design open for a future code-generated or
+allocator-aware variant.
+
+### 6.4 Why there is no generic world
+
+A rune cannot store a heterogeneous collection of arbitrary `Pool<T>` values
+without type erasure, raw storage or runtime type identity, none of which is
+available safely in PenguScript. Scenes therefore declare their own pools as
+named fields. That makes storage explicit, statically checked and monomorphized
+for each component type.
+
+## 7. Communication
+
+### 7.1 Shared scene fields
+
+Systems communicate through the scene's explicit fields: components, scene
+resources and application state. A system call is a direct function call with
+a borrowed scene, for example:
+
+```pengu
+movement_system = (mut scene: PlayScene, delta_time: double) -> void
+  -- read, compute, write back
+```
+
+The call site passes the mutable scene explicitly. The order of such calls is
+the schedule. There is no stored system list because function values cannot
+have mutable parameters.
+
+Resources are ordinary fields of the scene or application (camera state,
+score, wave configuration, selection state). They are copied and replaced with
+the same discipline as components; large resources live behind handles or in
+the application layer.
+
+### 7.2 Command queues
+
+`Queue<T>` is a generic FIFO buffer used for deferred mutations and intents.
+The scene defines its own command omen, so its commands are specific to that
+scene and its invariants:
+
+```pengu
+omen PlayCommand
+  SpawnBall(double, double)
+  DespawnEntity(EntityId)
+  AddVelocity(EntityId, Vector2)
+```
+
+A scene method drains the queue at a synchronization point:
+
+- The drain budget is an explicit limit.
+- The drain consumes commands in FIFO order, up to the smaller of the budget
+  and the number of commands present when the drain starts.
+- Commands added during the drain are processed in the next drain, not in the
+  current one.
+- Every consumed command counts toward the applied count, including commands
+  ignored because they reference stale identities.
+- Remaining commands stay queued for a later drain.
+- The queue offers optional removal, length, clearing and compaction of the
+  consumed prefix. The scene records peak queue length when diagnostics are
+  enabled.
+
+Commands are data, not callbacks. A command describes a request; the scene
+validates and executes it in its own realm. This is what allows user-defined
+commands to use exhaustive `match` while library-defined contracts use
+accessor-based values (see section 9.1).
+
+Recommended use:
+
+- Systems enqueue structural operations rather than changing pools while
+  traversing them.
+- A scene may expose direct helper methods for initialization, and the same
+  helpers execute commands.
+- A transition or screen reset clears or discards scene-local pending commands
+  and events according to the application's policy; stale transient data from
+  an old screen must not be interpreted as commands for a new screen.
+
+### 7.3 Event logs
+
+`EventLog<T>` is a double-buffered publication log:
+
+- **pending** — events emitted since the last publication;
+- **visible** — events made available to readers by the last publication.
+
+`emit(event)` appends to pending. `publish()` replaces visible with pending and
+clears pending. Events emitted after `publish()` wait for the next
+publication. Reading visible events does not consume or modify them; a new
+publication or an explicit clear replaces them. `visible_count()` and
+`visible_at(index)` provide indexed read access with safe bounds checks.
+
+Events are small copyable values such as score changes, hits, deaths or
+publication of completed actions. They are not handles to mutable scene state
+and do not carry references. Handlers respond to events by mutating explicit
+fields or enqueuing commands, never by calling back into the emitter during
+publication.
+
+There is no global event bus. A scene has its own log; communication between
+screens goes through application intents, explicit application methods or a
+new scene initialized from persistent application data. Publishing is always
+explicit so tests and replays can place it at defined boundaries.
+
+### 7.4 Application intents and transitions
+
+The application owns a small queue of intents produced by UI and application
+code (for example, "start play", "resume", "save", "open settings"). Intents
+are values and are processed at the start of a frame before simulation, as
+described in [FRAME_CONTRACT.md](FRAME_CONTRACT.md). A transition changes the
+active screen at a safe boundary, resets transient state of the old screen and
+retains persistent application state.
+
+## 8. Scenes, systems and application
+
+### 8.1 Scene rune pattern
+
+A scene is a user-defined rune, not a library base class:
+
+```pengu
+rune PlayScene
+  private registry: EntityRegistry
+  private positions: Pool<Position>
+  private velocities: Pool<Velocity>
+  private players: Pool<Player>
+  private score: int
+  private commands: Queue<PlayCommand>
+  private events: EventLog<PlayEvent>
+  private draw_commands: DrawList
+```
+
+Recommended invariants:
+
+- The registry, every pool and the world identifier use the same positive world.
+- Required component sets are established by the scene's spawn helper.
+- Systems and helpers for the scene live in the same realm when they need
+  private fields; otherwise the scene exposes deliberate public mutating
+  methods that preserve its invariants.
+- `register` state, commands, event logs and draw lists are transient scene
+  state. They are cleared on reset and not carried across a screen transition
+  unless the application explicitly retains the scene object.
+- The scene owns no backend types, raw resources or references.
+
+The scene may expose:
+
+- spawn/despawn helpers;
+- add/remove component helpers for optional components;
+- command enqueue, drain, event publication and reset methods;
+- typed read accessors that return component copies or values;
+- a sanity validator built from its own pools.
+
+The validator is written per scene because generic reflection over arbitrary
+pool fields is not available. It checks at least that every dense owner is
+alive in the registry and belongs to the world, that every sparse mapping
+points to the matching dense owner, that there are no duplicate dense owners,
+and that scene-specific required-component rules hold. Tests run validators at
+boundaries; diagnostics counters expose ignored commands and invalid state.
+
+### 8.2 Systems
+
+A system is a top-level function, typically in the scene's realm:
+
+```pengu
+movement_system = (mut scene: PlayScene, delta_time: double) -> void
+```
+
+Conventions:
+
+- Systems receive only the state they need. A system may also accept an input
+  snapshot or read-only constants from its realm.
+- Systems do not store callbacks and do not discover each other. The
+  application calls them in an explicit order at each simulation point.
+- Systems must not structurally mutate a pool during traversal. They enqueue
+  commands or call a helper outside a traversal.
+- Systems do not import backend modules. They append neutral commands to the
+  scene's draw list or return values for the application to render.
+- Fixed-step systems use the fixed delta time and fixed-step timing values;
+  variable update code uses interpolation alpha and frame timing for
+  presentation, menus or non-authoritative motion.
+- Input edges (just pressed/released) are latched for the first fixed step;
+  held state is available every step. See the frame contract.
+
+Recommended explicit order inside one fixed step:
+
+1. Read latched input into gameplay state or intent fields.
+2. Drain spawn/structural commands from input.
+3. Run simulation systems.
+4. Drain structural commands generated by simulation.
+5. Publish gameplay events and process visible events for the next step or
+   presentation.
+6. Let the application request a transition if a rule fired.
+
+The order is code, not a data structure. Tests exercise that order and make it
+part of the application's contract.
+
+### 8.3 Application and screens
+
+An application rune holds:
+
+- persistent state that survives screen changes (title, settings, save data,
+  score across sessions, asset tables);
+- explicit scene/state fields, one per concept (menu state, play scene, editor
+  state);
+- a small marker value describing the active screen;
+- pending application intents and an optional transition request.
+
+```pengu
+omen Screen
+  Loading
+  Menu
+  Play
+  Pause
+  Editor
+
+rune Application
+  private screen: Screen
+  private title: string
+  private total_score: int
+  private play_scene: PlayScene
+  private menu_state: MenuState
+```
+
+Two language facts shape this pattern:
+
+1. Omen payload bindings are immutable in `match`, so a heavy mutable scene
+   cannot live inside a screen omen variant and still be mutated by systems.
+   Scenes stay in explicit application fields.
+2. A direct system call can borrow a nested scene field:
+   `movement_system(mut @play_scene, delta_time)`. The application method
+   calls systems on its own fields instead of moving the scene into an omen.
+
+Screen semantics:
+
+- `Screen` is a small realm-local omen (unit variants or copyable metadata
+  only). The application matches it in its own realm.
+- Pause is a screen change that skips gameplay simulation while retaining the
+  play scene field. Resuming continues from the retained state.
+- Starting a new play resets the play scene (or constructs a fresh scene
+  value) explicitly. Persistent application state is not reset.
+- Scene-specific state that is only valid while its screen is active is reset
+  or cleared on exit. Inactive scenes can remain in memory for fast resume or
+  background display.
+- There is no generic heterogeneous scene stack. A real stack or overlay is
+  modeled by explicit fields, nested runes or data owned by the application.
+  This keeps ownership visible and avoids type erasure.
+- UI intents and transition requests are application-level values. A UI
+  button does not mutate the scene directly; it enqueues an intent that is
+  validated and applied at the next safe boundary.
+
+### 8.4 Frame orchestration
+
+The application owns the frame method/function; the core does not provide a
+runner that calls user callbacks through stored function values. The frame
+steps and ordering are specified in [FRAME_CONTRACT.md](FRAME_CONTRACT.md):
+
+1. host polls input and host events;
+2. core updates asset state and the application applies pending intents;
+3. input is finalized and gated using previous UI claims;
+4. fixed-step loop runs systems and drains explicit synchronization points;
+5. variable update runs for presentation, UI/menu or non-authoritative state;
+6. screen transitions requested during this frame are applied at the boundary;
+7. simulation and UI append neutral draw commands; UI claims and intents are
+   produced for the next frame;
+8. the host submits, presents, releases deferred resources and clears
+   per-frame buffers.
+
+The application decides which systems run for each screen and how a transition
+is applied. The frame contract fixes the ordering guarantees that adapters,
+UI and tests rely on.
+
+## 9. Backend-neutral contracts
+
+### 9.1 Cross-realm command shape
+
+PenguScript allows a value of an imported omen type to be constructed and
+passed to functions, but a different realm cannot `match` that imported omen
+(refer to the language notes). Adapters and user applications usually live in
+different realms from the core. Therefore public contracts that adapters must
+interpret — draw commands, audio commands, asset events, host requests — are
+**tagged runes with realm-local accessor methods**, not raw omens that the
+adapter matches.
+
+Pattern:
+
+- The core defines a public command rune with a private discriminator and
+  private payload storage or public payload-specific runes.
+- The core provides realm-local accessors such as
+  `command.as_sprite() -> SpriteCommand?`, `command.as_text() -> TextCommand?`.
+  The accessor matches the private discriminator inside the defining realm and
+  returns a typed optional payload.
+- Callers append commands through `DrawList` methods or factories, not by
+  assembling invalid variants.
+- Adapters call the public accessors. They never need to `match` a core omen,
+  and they never receive a type-erased object.
+
+User-defined omens (scene commands, events, screens, application intents) are
+defined in the user's realm, so those omens are matched exhaustively there.
+This split is intentional and is validated by the F0 application spike.
+
+Adapters also never need to match library-defined small enums to do their
+job: input values are queried through `InputSnapshot` methods, and render/audio
+payloads are read through typed accessors. Standard values may still be
+constructed by users and passed to core methods.
+
+### 9.2 Draw contract
+
+`DrawList` is an ordered collection of neutral draw commands. Systems append
+commands; the host consumes them in order after extraction and explicit
+sorting. Commands contain values and asset handles only.
+
+- **2D (implemented in F2):** view/camera begin/end, viewport and render-target
+  selection, scissor clip, sprites with texture handle and source/destination
+  rectangles, filled and outlined shapes, rounded rectangles, circles, lines,
+  text with font handle and size, and blend state.
+- **3D (contract frozen in F2, execution implemented in F6):** views with
+  `Camera3D`, mesh and material handles, transforms, directional/point/spot
+  lights within declared limits, instancing, render-state controls, and
+  clear/depth operations.
+- Ordering is explicit: layer, depth key, submission order and identity-based
+  stable tie-breaking where required. Opaque and transparent passes follow a
+  documented policy per command type; adapters may batch only when it does not
+  change observable order or blending.
+- UI commands are appended in a UI layer after world commands unless the
+  application explicitly inserts them elsewhere.
+- Missing, failed or released asset handles cause the command to be skipped
+  with a diagnostic when the adapter executes it; no invalid backend resource
+  access is performed.
+
+### 9.3 Input, actions and capture
+
+`InputSnapshot` is the neutral description of one host poll: keyboard state and
+edges, pointer position/buttons/wheel, touch contacts, gamepad buttons/axes,
+text input, focus, viewport size and device pixel ratio. It contains no
+backend codes.
+
+- Neutral key/button values are public and constructible. `InputSnapshot` and
+  `InputGate` expose queries such as key held/just pressed/just released,
+  pointer state and text available.
+- `ActionId` is a small serializable value. `InputMap` maps bindings (keys,
+  mouse buttons, gamepad buttons/axes with dead zones) to actions and evaluates
+  actions from a snapshot.
+- Edge semantics are tracked across frames and across frames with zero fixed
+  steps. Just-pressed and just-released edges accumulate until consumed by the
+  first fixed step; the first step receives all edges that occurred since the
+  previous consumed step, including both edges of a quick tap. Held state is
+  the latest snapshot. Losing focus clears held state and prevents stale
+  edges from leaking into gameplay.
+- `InputGate` combines raw snapshot, previous-frame `UiClaims` and an explicit
+  application modal override to produce the gameplay snapshot and the UI
+  snapshot. Claimed pointer regions, captured keyboard/text input and modal
+  blockers are removed from the gameplay snapshot before simulation.
+- Input is sampled once per frame. Fixed steps operate on the latched/gated
+  snapshot, not on fresh wall-clock queries.
+
+### 9.4 UI claims and arbitration
+
+`UiClaims` is neutral data produced by a UI layer:
+
+- pointer-capture regions with their clip bounds and layer order;
+- keyboard or text capture and the focused region;
+- modal blocker state;
+- requested cursor mode.
+
+Claims are produced after building UI and apply to the **next** frame's input
+arbitration. A UI click is therefore removed from gameplay input before the
+game sees it, preventing click-through; UI intents are queued and applied next
+frame. A HUD rendered after simulation still shows the current frame's state.
+
+Because claims describe the previous layout, a layout change or newly opened
+modal becomes fully effective for pointer capture on the next frame. An
+application may supply an immediate modal override at arbitration time (for
+example, from application state) when keyboard/pointer gameplay must be
+blocked on the same frame. Screen transitions discard the old screen's claims
+and UI intents; a new screen starts without inherited capture. The first frame
+of a new UI that has no previous claims must be protected by application
+policy if gameplay input could click through it.
+
+UI can capture pointer, keyboard and text focus independently. Losing focus,
+hiding a panel or switching screens releases the corresponding claims.
+
+### 9.5 Assets
+
+The core owns the authoritative asset table. It stores generation-tagged typed
+handles (textures, fonts, meshes, materials, shaders, sounds and music), each
+with a stable application key, a generation, a state and an optional error.
+
+States include loading, ready, failed and released. Operations:
+
+- request a load by kind and stable key, receiving a handle;
+- apply host completion or failure for a handle and generation;
+- query readiness, failure and key;
+- release a handle, which takes effect only after the current frame has been
+  presented so commands already submitted never use freed resources;
+- detect stale handles and stale completions, ignoring them with diagnostics.
+
+The host performs file or GPU work and reports values to the core; the core
+never blocks on I/O and no backend resource type appears in game state.
+Retrying a failed asset after release creates a new generation. References to
+resources stored in components are handles, not pointers.
+
+### 9.6 Audio
+
+`AudioFrame` contains neutral commands: play/stop/pause sound or music, bus
+volume, pitch, pan, fades, listener pose for spatialization and streaming
+control. Handles are validated like render assets. The adapter owns voices,
+mixing and device state; it declares limits such as maximum simultaneous
+voices and spatialization support. The core does not allocate voices or mix
+audio.
+
+### 9.7 Randomness and diagnostics
+
+- `Rng` is a deterministic seeded value with serializable state and no global
+  instance. Its algorithm is fixed and covered by reference vectors in F3; a
+  scene owns its generator or receives one explicitly.
+- `Diagnostics` is a user-held counter value, not a global. It records stale
+  commands, dropped time, maximum fixed steps reached, queue high-water marks,
+  failed or stale asset events, missing handles, dropped render/audio commands
+  and validation failures. Recording is optional and explicit; the core does
+  not print or log by itself.
+
+## 10. Save and load
+
+Orquium does not serialize pools, identities, events, commands, handles or the
+application layout. Each application defines versioned data transfer values
+for persistent state:
+
+- a save envelope with a format version and typed payload (or explicit
+  discriminator with realm-local accessors if it crosses realms);
+- stable application identifiers for saved entities; runtime `EntityId`
+  values are mapped back through scene spawn helpers on load;
+- asset references by stable key, re-requested through the asset table on
+  load;
+- an explicit migration chain for older versions;
+- rejection of unknown future versions, malformed values and impossible
+  references.
+
+The core provides storage primitives and patterns, not a serializer. The
+reference CRUD application in F3 demonstrates round-trip saving and a version
+migration with tests.
+
+## 11. Errors and safety
+
+- Invalid identifiers, foreign worlds, stale handles, missing components,
+  exhausted budgets and duplicate entity creation return `false` or no value.
+- Public operations do not panic for invalid input. Indexing is performed
+  through checked standard-library operations; unchecked indexing is used only
+  where an index was proven in range immediately before use.
+- Unbound storage (world identifier `0`) is inert and rejected by operations
+  that require a world.
+- No `unsafe`, `raw<T>`, `extern` or native calls exist in the pure core.
+- No global mutable state, thread-local context or hidden singleton exists.
+  Tests can run multiple independent worlds and applications in one process.
+- Scene validators and diagnostics make invariant violations visible instead
+  of relying on memory unsafety.
+
+## 12. Public API conventions
+
+- English names, full descriptive words, no clipped abbreviations. `id`, `ui`,
+  `x` and `y` are permitted conventional terms.
+- Functions state their result in the return type; failure uses optional or
+  boolean results.
+- Constants carry units in their names when the unit is not obvious.
+- Public types and functions have `--` documentation comments covering
+  responsibility, valid inputs, ownership/lifetime and failure behavior.
+- Constructors accept valid values. Detached defaults exist only where the
+  compiler requires default construction for rune composition, are documented
+  as unbound, and are rejected by public operations until replaced.
+- Core command types are appended through typed list methods and read through
+  accessors; adapters do not rely on cross-realm `match`.
+- Scene and application omens are defined in the game's realm so exhaustive
+  matching remains available to the game.
+- No API is added only to mirror an engine concept that cannot be implemented
+  safely under these rules.
+
+## 13. Deferred beyond v1
+
+- Compile-time capacity/allocator parameters for pools.
+- Parallel system scheduling and work stealing.
+- Dynamic component inspection, runtime reflection or editor introspection.
+- Binary plugins or runtime scene loading.
+- Automatic serialization of scene storage.
+- Full PBR pipeline, advanced shadows, global illumination, skeletal animation
+  and post-processing as portable guarantees.
+- Network or deterministic lockstep infrastructure.
+- Language changes to remove the workarounds in this design.
+
+Deferred items may be added later without changing the explicit scene and
+command contracts described here.

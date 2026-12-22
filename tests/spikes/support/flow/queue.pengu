@@ -1,0 +1,35 @@
+-- Spike support: FIFO queue backed by a growable vector.
+
+realm orquium_spike_flow
+
+rune Queue<T>
+  private items: vector<T>
+  private head: size_t
+
+  constructor()
+    @items = []
+    @head = size_t::from(0)
+
+enchanting Queue<T>
+  length = -> size_t
+    #@items - @head
+
+  is_empty = -> bool
+    @head == #@items
+
+  mut push = (value: T) -> void
+    @items.push(value)
+
+  mut pop = -> T?
+    if @head == #@items
+      return none
+    value = @items[@head]
+    @head = @head + 1
+    if @head == #@items
+      @items.clear()
+      @head = size_t::from(0)
+    value
+
+  mut clear = -> void
+    @items.clear()
+    @head = size_t::from(0)

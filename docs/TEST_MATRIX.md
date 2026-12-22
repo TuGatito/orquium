@@ -1,0 +1,212 @@
+# Orquium Test Matrix
+
+This matrix defines required coverage and verification commands for each
+package and phase. F0 fills the first sections with viability spikes; later
+phases add the production test suites described in the rows.
+
+## 1. Test categories
+
+| Category | Purpose | Required for |
+|---|---|---|
+| Unit | Contract of one type or operation | Every public core module |
+| Conformance | Documented normal behavior and edge boundaries | Every public contract |
+| Adversarial | Invalid, stale, foreign, exhausted or contradictory inputs | Storage, flow, assets, UI, transitions |
+| Integration (headless) | Scripted frame sequences, deterministic state and command snapshots | Frame, scenes, app modes, save/load |
+| Adapter | Mapping, resource lifetime, capability behavior and smoke execution | Every adapter package |
+| Benchmark | Reproducible performance measurements | Storage, flow, frame, scenes, kit |
+
+Tests run without a window unless they explicitly belong to an adapter smoke
+suite. A test program must be deterministic: seeded random sequences, scripted
+input, synthetic time and no sleeps or wall-clock assertions.
+
+## 2. Ownership by area
+
+### Identity and registry
+
+- **Unit:** create/destroy/is_alive; world checks; generation starts at 1;
+  slot reuse changes generation; retirement at limit never wraps; counts.
+- **Adversarial:** double destroy, foreign-world destroy, forged/old identity,
+  destroying after retirement, unbound registry create/destroy, generation
+  exhaustion across multiple slots.
+- **Integration:** old identity cannot address a replacement entity after many
+  cycles; scene spawn/despawn leaves valid registry counts.
+- **Benchmark:** create/destroy cycles, retirement cost, live iteration.
+
+### Component pool
+
+- **Unit:** insert/get/replace/remove; multiple components per entity; swap-remove
+  updates moved owner mapping; dense owner lookup; world ownership; unbound
+  behavior; component type without default constructor.
+- **Adversarial:** randomized operations compared against a reference map;
+  stale slot mapping cleanup on new generation; removal of absent/old/foreign
+  identities; duplicate insert; components remain inaccessible after despawn;
+  traversal safety patterns.
+- **Integration:** scene validator passes after command-driven spawns,
+  despawns and swaps.
+- **Benchmark:** insert/lookup/remove/clear at several sizes; dense traversal;
+  component size effects.
+
+### Queue and event log
+
+- **Unit:** FIFO order; optional pop; length/clear/compaction; budget captures
+  initial count; commands appended during drain wait for next drain.
+- **Adversarial:** drain budget 0, budget larger than queue, commands appended
+  during drain, stale command accounting, empty publish, repeated publish,
+  visible isolation before and after publish, clear resets both buffers.
+- **Integration:** event-driven gameplay loop with explicit publication
+  boundaries and no duplicate visible event reads.
+- **Benchmark:** enqueue/drain in steady state; peak and compaction behavior.
+
+### Time, input and UI arbitration
+
+- **Unit:** fixed clock accumulation, alpha range, time scale, pause, reset,
+  maximum step clamp and discarded time; edge latching across zero-step frames;
+  held state; focus loss; action mapping and dead zones; claim matching by
+  region/clip/layer; modal override.
+- **Adversarial:** huge frame delta, negative/zero/invalid settings rejected by
+  API, focus loss with pressed keys, quick press/release between fixed steps,
+  overlapping UI regions, resized layout with stale claims, panel hide releases
+  capture, screen transition discards claims and intents.
+- **Integration:** scripted frames with 0, 1 and many fixed steps; UI claim
+  prevents game click; modal blocks gameplay; first-frame UI policy.
+- **Benchmark:** input gate and action evaluation per frame; clock loop.
+
+### Frame, scene, application and save/load
+
+- **Unit:** system call order; command sync points; scene reset clears
+  transient state; transition boundary resets clock and latches; app
+  persistence; save envelope versioning and migration.
+- **Conformance:** Pong reference replay (seed + scripted input) produces
+  identical state and draw command snapshots; pause retains play state and
+  skips simulation; menu/play/editor transitions.
+- **Adversarial:** transition requested inside a fixed step stops remaining
+  steps; stale commands after despawn; malformed save payload; unknown future
+  version rejected; old save migrated; missing asset on load; entity stable
+  identifiers remapped on load.
+- **Integration:** full headless application frames with intents from UI,
+  transitions, save and reload.
+- **Benchmark:** scene with tens of thousands of entities; per-frame command,
+  event and extraction cost.
+
+### Backend-neutral contracts
+
+- **Unit:** every typed draw/audio command accessor; invalid accessor returns
+  none; ordering helpers and stable ties; asset state machine and generation
+  checks; handle readiness; deferred release; audio limit data.
+- **Adversarial:** stale handle, failed asset, released asset, completion for
+  old generation, draw/audio command with non-ready handle, duplicate release,
+  re-release, release during active frame, command after release.
+- **Integration:** same neutral command stream recorded by headless host and
+  consumed by adapter conformance tests; declare capabilities and verify
+  unsupported commands are reported.
+- **Benchmark:** command list append/order/clear; asset table lookups.
+
+### raylib adapter
+
+- **Unit:** input mapping, viewport/DPI mapping, draw/audio mapping, capability
+  report, resource lookup and generation validation.
+- **Adapter:** load success/failure/retry; texture/font/mesh/material/audio
+  lifetime; deferred release after present; text metrics extraction; visual
+  smoke with virtual display where available; manual smoke documented when no
+  virtual display exists.
+- **Adversarial:** draw with stale handle, asset completion after release,
+  audio voice limit, missing file, resize during active frame, focus loss.
+- **Performance:** smoke frame timing and command throughput report; no hard
+  CI threshold unless documented.
+
+### Tesela UI integration
+
+- **Unit:** input snapshot translation; UI intents queue next frame; pointer,
+  keyboard and text capture; claims from layout and clipping; modal overlay.
+- **Conformance:** CRUD form and menu flow with headless layout; saved state
+  round trip; HUD reflects current frame state.
+- **Adversarial:** click-through prevented; modal blocks world; text field
+  consumes input; focus loss releases; stale claim after layout change;
+  disappearing widget releases next frame; action applied exactly once;
+  transition clears old UI state.
+- **Adapter:** real raylib/Tesela application smoke; real font metrics used;
+  fallback metrics only explicit.
+- **Benchmark:** layout/build and command translation with representative UI.
+
+### 3D and audio spatialization (F6)
+
+- **Unit:** vector/matrix/quaternion operations against reference values;
+  camera projection; opaque/transparent ordering; material/lights capability
+  validation.
+- **Adversarial:** unsupported capability rejected or fallback reported;
+  zero-scale transforms; invalid camera limits; voice limit and missing mesh.
+- **Integration:** headless 3D command snapshots; raylib vertical slice; HUD
+  and audio combined.
+
+### Kit, headless and templates (F7)
+
+- **Unit:** each kit component/system; headless scripted host; snapshot compare.
+- **Integration:** quick-start example behavior under headless and raylib.
+- **Adversarial:** kit does not bypass scene invariants or private pools.
+- **Benchmark:** kit overlay cost compared with direct core usage.
+
+## 3. F0 viability spikes (current)
+
+The following programs are the F0 evidence and must all pass:
+
+| File | Covers | Verified findings |
+|---|---|---|
+| `tests/spikes/storage.test.pengu` | `EntityId` privacy, registry generations/retirement/foreign worlds, generic sparse-set pool, swap-remove, old-generation lookup, unbound behavior | Same-realm private access works; generic component types work without default constructors; map update needs remove+insert; typed-local inference workaround |
+| `tests/spikes/flow.test.pengu` | FIFO queue behavior, event pending/visible publication, clear, optional reads | Generic `Queue<T>` and `EventLog<T>` compile and operate from runes; publish replaces visible and clears pending |
+| `tests/spikes/scene.test.pengu` | Explicit scene pools, command omen and budget, stale commands, spawn/despawn cleanup, direct `mut scene` system, event publication | Systems are direct functions; mutable scene borrow works; omens are matchable in their own realm; match branch values need consistency |
+| `tests/spikes/application.test.pengu` | Screens, nested scene field mutation, pause/resume retention, persistent app state, restart | Omen payloads are immutable; screen markers and explicit scene fields work; nested scene field can be passed as `mut` to a system; imported omen matching is not available to test realms |
+
+Run all spikes with:
+
+```sh
+pengu test tests/spikes
+```
+
+Run one program with, for example:
+
+```sh
+pengu run tests/spikes/application.test.pengu
+```
+
+Check JavaScript syntax for each spike program with:
+
+```sh
+pengu check --target js tests/spikes/storage.test.pengu
+pengu check --target js tests/spikes/flow.test.pengu
+pengu check --target js tests/spikes/scene.test.pengu
+pengu check --target js tests/spikes/application.test.pengu
+```
+
+## 4. Required commands at each phase gate
+
+```sh
+pengu check src/lib.pengu
+pengu test tests/spikes
+pengu fmt --check src tests
+pengu doc --out /tmp/orquium-api
+pengu audit
+```
+
+When production tests are added, `pengu test` runs all discovered
+`*.test.pengu` programs. Adapter packages run their own commands in their own
+repositories, with pinned dependency versions and the same neutral contract
+tests.
+
+## 5. Rules for adding tests
+
+1. Every public function has at least one unit assertion for success and one
+   for invalid input where invalid input is representable.
+2. Every state machine (asset table, generation queue, clock, UI claims)
+   includes transition tests for stale or out-of-order events.
+3. Every invariant in [DESIGN.md](DESIGN.md) has either a direct test or a
+   validator assertion exercised at a boundary.
+4. Randomized tests use a fixed seed and include a failing seed in the test
+   name or log when they find a bug; after fixing, keep the seed as a
+   regression case.
+5. Do not weaken assertions to accommodate compiler workarounds. Fix the API
+   shape or document the limitation in `LANGUAGE_NOTES.md`.
+6. Negative compile-time tests (borrow violations, private construction) are
+   recorded with the expected diagnostic once a harness supports them; until
+   then they are documented in the language notes and verified manually.
+7. A benchmark never replaces a correctness test and never uses wall-clock
+   assertions as a pass condition.
