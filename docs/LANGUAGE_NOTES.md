@@ -316,3 +316,114 @@ Before adding a public API or example, verify:
 9. Sparse-set map updates handle replacement and stale generations.
 10. Tests cover lifecycle, stale identity, unbound state and cross-realm
     boundary behavior, not only the happy path.
+
+## 14. F2 implementation notes
+
+F2 added more evidence about code generation and collection behavior. Apply
+these rules when extending the core.
+
+### 13.1 Importing `std/math` and double helpers
+
+- Use an unaliased import for the standard math realm when calling its
+  primitives from library code:
+
+```pengu
+invoke "std/math"
+-- calls such as math::sin, math::cos, math::sqrt, math::clamp
+```
+
+  With `invoke "std/math" as math_module`, calls through the alias generated
+  C++ references to `math::sqrt`/`math::sin` while the emitted namespace did
+  not contain the declared primitives, producing an `E0803` C++ compilation
+  failure. The unaliased form matches how stdlib and Tesela code call these
+  functions. Constants such as `math::pi` are emitted normally.
+- Double extension methods such as `to_int()` come from `std/double`; import
+  `invoke "std/double"` in a module that uses them. `double.to_int()` returns
+  an optional and must be unwrapped (`.value()` after checking or in a proven
+  conversion path).
+- Do not call same-realm top-level constants or helper functions from rune
+  methods (F0 finding). Put shared constants in a separate realm module such
+  as `src/limits.pengu`, or implement the expression directly in the method.
+- To call functions on other runes inside methods, use instance methods
+  (`matrix.multiplied(other)`, `vector.added(other)`); this avoids relying on
+  same-realm free-function code generation inside methods.
+
+### 13.2 Seals lack default constructors
+
+A `seal` generates a constructor from its underlying value but no
+zero-argument constructor. Rune fields are default-constructed before a
+constructor body runs, so a rune field whose type is a seal fails C++
+generation when the parent is constructed or default-constructed. Default
+arguments of seal type also fail for the same reason.
+
+F2 therefore implements opaque handles, keys, buttons, axes, action IDs,
+`AssetKind` and `AssetState` as ordinary runes with a private wrapping field
+and a constructor accepting the underlying code (defaultable where core
+default construction is needed). This preserves type distinction and lets
+getters be named differently from private fields. If a future API wants a
+seal in a rune field, the language first needs default construction for seals
+or a different field initialization model.
+
+### 13.3 Private constructors and cross-realm construction
+
+A rune with a private constructor cannot be constructed from another realm.
+This is useful for `DrawCommand`, `AudioCommand`, `HostRequest` and opaque
+handles: consumers must use `DrawList`, `AudioFrame`, `FrameOutput` or
+`AssetTable` factory methods. Tests in other realms must obtain handles from
+an `AssetTable` instead of writing `TextureHandle()` or `SoundHandle()`.
+Accessors and query methods on these values remain public.
+
+### 13.4 Collection and integer conversion details
+
+- `vector.fill` is an extension method and was not available without importing
+  its defining realm; F2 clears small fixed vectors with explicit index loops
+  to avoid extra imports and ambiguity.
+- `size_t` does not expose `to_int64()` directly. In F2, `int64_t::from(size_t)`
+  works, `size_t::from(int)` constructs a size value, and
+  `int::try_from(int64_t)` returns an optional used when decoding handles.
+  `as` casts between `size_t` and `int`/`int64_t` require `unsafe`; avoid them
+  in pure code. Note `int` is 32-bit on supported targets while `int64_t`,
+  `size_t` and vector lengths are wider.
+- `size_t` arithmetic must not mix with `int` loop variables where a method
+  expects `size_t`; use `size_t::from(...)` for constants and counters.
+- Reassigning a local requires declaring it `mut` on first assignment. This
+  applies to loop candidates and temporary conversions in tests as well as
+  method locals.
+- Field and method names share a namespace. F2 had to rename `FixedClock`
+  fields (`fixed_step_interval`, `maximum_step_count`, `maximum_frame_delta`,
+  `current_alpha`, `discarded_total_seconds`) and `UiClaims` fields
+  (`keyboard_capture_enabled`, `text_capture_enabled`,
+  `focused_control_identifier`) because getters with the same names produced
+  C++ member conflicts. Use distinct storage and accessor names.
+- Calls to mutating methods require a mutable receiver. Copies read from
+  containers (for example `gamepad = @gamepads[index]`) must be declared `mut`
+  before calling `set_button`, `set_axis`, `clear_frame_edges` and similar
+  methods; write the copy back afterward.
+
+### 13.5 Debugging E0803 code generation errors
+
+When the compiler reports `E0803` for generated C++, it may print mostly
+warnings after the diagnostic and hide the actual C++ error lines. To inspect
+the real failure, compile the newest generated module manually with the same
+standard and include directory, for example:
+
+```sh
+latest=$(ls -td tests/.pengu-cache/*/ | head -1)
+g++ -std=c++20 -I "$latest" "$latest/module.cpp" -o /tmp/orquium-test
+```
+
+The resulting error list identifies whether the failure is a missing math
+primitive, a member conflict or an invalid type conversion. This is only a
+diagnostic technique; keep the pure library free of manual C++ compilation.
+
+### 13.6 Documentation and API implications
+
+- Public command contracts consumed by adapters use wrapper runes with
+  accessors and private constructors. Tests and docs should show accessor
+  usage, not cross-realm `match`.
+- Opaque IDs and handles are useful as rune fields only when they have a
+  defaultable placeholder constructor. Document that default handles/IDs are
+  invalid values and never mint them in application code.
+- Keep fields private and expose query methods for invariants that depend on
+  valid generations or ownership (entity IDs, asset handles, world-bound
+  storage).

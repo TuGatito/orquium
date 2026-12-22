@@ -1,0 +1,1086 @@
+-- Backend-neutral input snapshots, action mapping and UI-aware input gating.
+--
+-- The host samples the platform once per frame into an InputSnapshot. Input
+-- values are small opaque numeric codes with query methods; consumers never
+-- need to match a library-defined omen. InputMap maps physical bindings to
+-- small action identifiers. InputGate removes input claimed by UI and latches
+-- edges across frames with zero fixed steps so the first fixed step receives
+-- all press/release transitions exactly once.
+--
+-- No backend types, global state or wall-clock queries live here.
+
+realm orquium
+
+-- Opaque keyboard key code. Values are supplied by the host through bindings
+-- and constants; any integer is representable.
+rune Key
+  private key_code: int
+  constructor(key_code: int = 0)
+    @key_code = key_code
+
+enchanting Key
+  code = -> int
+    @key_code
+
+  equals = (other: Key) -> bool
+    @key_code == other.key_code
+
+-- Opaque pointer button code (left, right, middle, additional buttons).
+rune PointerButton
+  private button_code: int
+  constructor(button_code: int = 0)
+    @button_code = button_code
+
+enchanting PointerButton
+  code = -> int
+    @button_code
+
+  equals = (other: PointerButton) -> bool
+    @button_code == other.button_code
+
+-- Opaque gamepad button code.
+rune GamepadButton
+  private button_code: int
+  constructor(button_code: int = 0)
+    @button_code = button_code
+
+enchanting GamepadButton
+  code = -> int
+    @button_code
+
+  equals = (other: GamepadButton) -> bool
+    @button_code == other.button_code
+
+-- Opaque gamepad axis code.
+rune GamepadAxis
+  private axis_code: int
+  constructor(axis_code: int = 0)
+    @axis_code = axis_code
+
+enchanting GamepadAxis
+  code = -> int
+    @axis_code
+
+  equals = (other: GamepadAxis) -> bool
+    @axis_code == other.axis_code
+
+-- Small app-level action identifier. Serializable as an integer.
+rune ActionId
+  private action_code: int
+  constructor(action_code: int = 0)
+    @action_code = action_code
+
+enchanting ActionId
+  code = -> int
+    @action_code
+
+  equals = (other: ActionId) -> bool
+    @action_code == other.action_code
+
+-- Common neutral key codes.
+key_a: Key = Key(65)
+key_d: Key = Key(68)
+key_s: Key = Key(83)
+key_w: Key = Key(87)
+key_space: Key = Key(32)
+key_enter: Key = Key(257)
+key_escape: Key = Key(256)
+key_left: Key = Key(263)
+key_right: Key = Key(262)
+key_up: Key = Key(265)
+key_down: Key = Key(264)
+key_backspace: Key = Key(259)
+key_tab: Key = Key(258)
+
+pointer_button_left: PointerButton = PointerButton(0)
+pointer_button_right: PointerButton = PointerButton(1)
+pointer_button_middle: PointerButton = PointerButton(2)
+
+gamepad_button_a: GamepadButton = GamepadButton(0)
+gamepad_button_b: GamepadButton = GamepadButton(1)
+gamepad_button_x: GamepadButton = GamepadButton(2)
+gamepad_button_y: GamepadButton = GamepadButton(3)
+gamepad_button_start: GamepadButton = GamepadButton(6)
+
+gamepad_axis_left_x: GamepadAxis = GamepadAxis(0)
+gamepad_axis_left_y: GamepadAxis = GamepadAxis(1)
+gamepad_axis_right_x: GamepadAxis = GamepadAxis(2)
+gamepad_axis_right_y: GamepadAxis = GamepadAxis(3)
+
+-- One touch contact in the current frame.
+rune TouchContact
+  identifier: int
+  position: Vector2
+  delta: Vector2
+  pressure: double
+
+  constructor(identifier: int = 0, position: Vector2 = Vector2(), delta: Vector2 = Vector2(), pressure: double = 1.0)
+    @identifier = identifier
+    @position = position
+    @delta = delta
+    @pressure = pressure
+
+-- Neutral state of one gamepad slot.
+rune GamepadState
+  private connected_flag: bool
+  private button_codes_down: vector<int>
+  private button_codes_pressed: vector<int>
+  private button_codes_released: vector<int>
+  private axis_values: vector<double>
+
+  constructor()
+    @connected_flag = false
+    @button_codes_down = []
+    @button_codes_pressed = []
+    @button_codes_released = []
+    @axis_values = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+enchanting GamepadState
+  mut set_connected = (connected: bool) -> void
+    @connected_flag = connected
+    @button_codes_down.clear()
+    @button_codes_pressed.clear()
+    @button_codes_released.clear()
+    mut axis_index: size_t = 0
+    while axis_index < #@axis_values
+      @axis_values[axis_index] = 0.0
+      axis_index = axis_index + size_t::from(1)
+
+  is_connected = -> bool
+    @connected_flag
+
+  mut set_button = (button: GamepadButton, down: bool) -> void
+    code = button.code()
+    present = @button_codes_down.contains(code)
+    if down and not present
+      @button_codes_down.push(code)
+      @button_codes_pressed.push(code)
+    else if not down and present
+      mut index: size_t = 0
+      while index < #@button_codes_down
+        if @button_codes_down[index] == code
+          @button_codes_down.remove_at(index)
+          break
+        index = index + size_t::from(1)
+      @button_codes_released.push(code)
+
+  mut set_axis = (axis: GamepadAxis, value: double) -> void
+    axis_index = axis.code()
+    if axis_index < 0 or axis_index >= #@axis_values
+      return
+    mut clamped = value
+    if clamped < -1.0
+      clamped = -1.0
+    if clamped > 1.0
+      clamped = 1.0
+    @axis_values[axis_index] = clamped
+
+  is_button_down = (button: GamepadButton) -> bool
+    @button_codes_down.contains(button.code())
+
+  was_button_pressed = (button: GamepadButton) -> bool
+    @button_codes_pressed.contains(button.code())
+
+  was_button_released = (button: GamepadButton) -> bool
+    @button_codes_released.contains(button.code())
+
+  axis_value = (axis: GamepadAxis) -> double
+    axis_index = axis.code()
+    if axis_index < 0 or axis_index >= #@axis_values
+      return 0.0
+    @axis_values[axis_index]
+
+  button_down_count = -> size_t
+    #@button_codes_down
+
+  button_down_at = (index: size_t) -> GamepadButton?
+    code_option = @button_codes_down.get(index)
+    if code_option.is_none()
+      return none
+    GamepadButton(code_option.value())
+
+  button_pressed_count = -> size_t
+    #@button_codes_pressed
+
+  button_pressed_at = (index: size_t) -> GamepadButton?
+    code_option = @button_codes_pressed.get(index)
+    if code_option.is_none()
+      return none
+    GamepadButton(code_option.value())
+
+  button_released_count = -> size_t
+    #@button_codes_released
+
+  button_released_at = (index: size_t) -> GamepadButton?
+    code_option = @button_codes_released.get(index)
+    if code_option.is_none()
+      return none
+    GamepadButton(code_option.value())
+
+  mut add_button_pressed_edge = (button: GamepadButton) -> void
+    code = button.code()
+    if not @button_codes_pressed.contains(code)
+      @button_codes_pressed.push(code)
+
+  mut add_button_released_edge = (button: GamepadButton) -> void
+    code = button.code()
+    if not @button_codes_released.contains(code)
+      @button_codes_released.push(code)
+
+  mut clear_frame_edges = -> void
+    @button_codes_pressed.clear()
+    @button_codes_released.clear()
+
+  mut clear_held_state = -> void
+    @button_codes_down.clear()
+    @button_codes_pressed.clear()
+    @button_codes_released.clear()
+    mut axis_index: size_t = 0
+    while axis_index < #@axis_values
+      @axis_values[axis_index] = 0.0
+      axis_index = axis_index + size_t::from(1)
+
+-- Neutral input state for one polled frame.
+--
+-- The host replaces held state each poll and calls clear_frame_edges once per
+-- frame (before applying new edges or after consuming them, depending on its
+-- polling style). Edge queries are valid for the current snapshot; InputGate
+-- accumulates them across frames without fixed steps.
+rune InputSnapshot
+  private key_codes_down: vector<int>
+  private key_codes_pressed: vector<int>
+  private key_codes_released: vector<int>
+  private pointer_location: Vector2
+  private pointer_motion: Vector2
+  private pointer_button_codes_down: vector<int>
+  private pointer_button_codes_pressed: vector<int>
+  private pointer_button_codes_released: vector<int>
+  private wheel_motion: Vector2
+  private touch_contacts: vector<TouchContact>
+  private text_characters: string
+  private has_focus: bool
+  private viewport_width_pixels: int
+  private viewport_height_pixels: int
+  private device_pixel_scale: double
+  private gamepad_states: vector<GamepadState>
+
+  constructor()
+    @key_codes_down = []
+    @key_codes_pressed = []
+    @key_codes_released = []
+    @pointer_location = Vector2()
+    @pointer_motion = Vector2()
+    @pointer_button_codes_down = []
+    @pointer_button_codes_pressed = []
+    @pointer_button_codes_released = []
+    @wheel_motion = Vector2()
+    @touch_contacts = []
+    @text_characters = ""
+    @has_focus = true
+    @viewport_width_pixels = 0
+    @viewport_height_pixels = 0
+    @device_pixel_scale = 1.0
+    @gamepad_states = [GamepadState(), GamepadState(), GamepadState(), GamepadState()]
+
+enchanting InputSnapshot
+  -- Clears accumulated edges and per-frame values while preserving held state,
+  -- focus, viewport, gamepads and pointer location. Touch contacts are cleared
+  -- by clear_touches.
+  mut clear_frame_edges = -> void
+    @key_codes_pressed.clear()
+    @key_codes_released.clear()
+    @pointer_button_codes_pressed.clear()
+    @pointer_button_codes_released.clear()
+    @pointer_motion = Vector2()
+    @wheel_motion = Vector2()
+    @text_characters = ""
+    mut index: size_t = 0
+    while index < #@gamepad_states
+      mut gamepad = @gamepad_states[index]
+      gamepad.clear_frame_edges()
+      @gamepad_states[index] = gamepad
+      index = index + size_t::from(1)
+
+  -- Sets keyboard held state without generating an edge.
+  mut set_key_down = (key: Key, down: bool) -> void
+    code = key.code()
+    present = @key_codes_down.contains(code)
+    if down and not present
+      @key_codes_down.push(code)
+    else if not down and present
+      mut index: size_t = 0
+      while index < #@key_codes_down
+        if @key_codes_down[index] == code
+          @key_codes_down.remove_at(index)
+          break
+        index = index + size_t::from(1)
+
+  mut add_key_pressed_edge = (key: Key) -> void
+    code = key.code()
+    if @key_codes_down.contains(code) and not @key_codes_pressed.contains(code)
+      @key_codes_pressed.push(code)
+
+  mut add_key_released_edge = (key: Key) -> void
+    code = key.code()
+    if not @key_codes_released.contains(code)
+      @key_codes_released.push(code)
+
+  -- Convenience host/test transition helper: sets held state and records an
+  -- edge only when the state changes.
+  mut set_key = (key: Key, down: bool) -> void
+    was_down = @key_codes_down.contains(key.code())
+    if down and not was_down
+      @key_codes_down.push(key.code())
+      if not @key_codes_pressed.contains(key.code())
+        @key_codes_pressed.push(key.code())
+    else if not down and was_down
+      mut index: size_t = 0
+      while index < #@key_codes_down
+        if @key_codes_down[index] == key.code()
+          @key_codes_down.remove_at(index)
+          break
+        index = index + size_t::from(1)
+      if not @key_codes_released.contains(key.code())
+        @key_codes_released.push(key.code())
+
+  is_key_down = (key: Key) -> bool
+    @key_codes_down.contains(key.code())
+
+  was_key_pressed = (key: Key) -> bool
+    @key_codes_pressed.contains(key.code())
+
+  was_key_released = (key: Key) -> bool
+    @key_codes_released.contains(key.code())
+
+  key_down_count = -> size_t
+    #@key_codes_down
+
+  key_down_at = (index: size_t) -> Key?
+    code_option = @key_codes_down.get(index)
+    if code_option.is_none()
+      return none
+    Key(code_option.value())
+
+  key_pressed_count = -> size_t
+    #@key_codes_pressed
+
+  key_pressed_at = (index: size_t) -> Key?
+    code_option = @key_codes_pressed.get(index)
+    if code_option.is_none()
+      return none
+    Key(code_option.value())
+
+  key_released_count = -> size_t
+    #@key_codes_released
+
+  key_released_at = (index: size_t) -> Key?
+    code_option = @key_codes_released.get(index)
+    if code_option.is_none()
+      return none
+    Key(code_option.value())
+
+  mut set_pointer_position = (position: Vector2) -> void
+    @pointer_location = position
+
+  mut set_pointer_delta = (delta: Vector2) -> void
+    @pointer_motion = delta
+
+  mut set_pointer_button_down = (button: PointerButton, down: bool) -> void
+    code = button.code()
+    present = @pointer_button_codes_down.contains(code)
+    if down and not present
+      @pointer_button_codes_down.push(code)
+    else if not down and present
+      mut index: size_t = 0
+      while index < #@pointer_button_codes_down
+        if @pointer_button_codes_down[index] == code
+          @pointer_button_codes_down.remove_at(index)
+          break
+        index = index + size_t::from(1)
+
+  mut add_pointer_button_pressed_edge = (button: PointerButton) -> void
+    code = button.code()
+    if not @pointer_button_codes_pressed.contains(code)
+      @pointer_button_codes_pressed.push(code)
+
+  mut add_pointer_button_released_edge = (button: PointerButton) -> void
+    code = button.code()
+    if not @pointer_button_codes_released.contains(code)
+      @pointer_button_codes_released.push(code)
+
+  mut set_pointer_button = (button: PointerButton, down: bool) -> void
+    was_down = @pointer_button_codes_down.contains(button.code())
+    if down and not was_down
+      @pointer_button_codes_down.push(button.code())
+      if not @pointer_button_codes_pressed.contains(button.code())
+        @pointer_button_codes_pressed.push(button.code())
+    else if not down and was_down
+      mut index: size_t = 0
+      while index < #@pointer_button_codes_down
+        if @pointer_button_codes_down[index] == button.code()
+          @pointer_button_codes_down.remove_at(index)
+          break
+        index = index + size_t::from(1)
+      if not @pointer_button_codes_released.contains(button.code())
+        @pointer_button_codes_released.push(button.code())
+
+  is_pointer_button_down = (button: PointerButton) -> bool
+    @pointer_button_codes_down.contains(button.code())
+
+  was_pointer_button_pressed = (button: PointerButton) -> bool
+    @pointer_button_codes_pressed.contains(button.code())
+
+  was_pointer_button_released = (button: PointerButton) -> bool
+    @pointer_button_codes_released.contains(button.code())
+
+  pointer_button_down_count = -> size_t
+    #@pointer_button_codes_down
+
+  pointer_button_down_at = (index: size_t) -> PointerButton?
+    code_option = @pointer_button_codes_down.get(index)
+    if code_option.is_none()
+      return none
+    PointerButton(code_option.value())
+
+  pointer_button_pressed_count = -> size_t
+    #@pointer_button_codes_pressed
+
+  pointer_button_pressed_at = (index: size_t) -> PointerButton?
+    code_option = @pointer_button_codes_pressed.get(index)
+    if code_option.is_none()
+      return none
+    PointerButton(code_option.value())
+
+  pointer_button_released_count = -> size_t
+    #@pointer_button_codes_released
+
+  pointer_button_released_at = (index: size_t) -> PointerButton?
+    code_option = @pointer_button_codes_released.get(index)
+    if code_option.is_none()
+      return none
+    PointerButton(code_option.value())
+
+  pointer_position = -> Vector2
+    @pointer_location
+
+  pointer_delta = -> Vector2
+    @pointer_motion
+
+  mut set_wheel_delta = (wheel_delta: Vector2) -> void
+    @wheel_motion = wheel_delta
+
+  mut add_wheel_delta = (wheel_delta: Vector2) -> void
+    @wheel_motion = @wheel_motion.added(wheel_delta)
+
+  wheel_delta = -> Vector2
+    @wheel_motion
+
+  mut add_touch = (contact: TouchContact) -> void
+    @touch_contacts.push(contact)
+
+  mut clear_touches = -> void
+    @touch_contacts.clear()
+
+  touch_count = -> size_t
+    #@touch_contacts
+
+  touch_at = (index: size_t) -> TouchContact?
+    @touch_contacts.get(index)
+
+  mut set_text_input = (text: string) -> void
+    @text_characters = text
+
+  text_input = -> string
+    @text_characters
+
+  mut set_focus = (focused: bool) -> void
+    if not focused
+      @key_codes_down.clear()
+      @key_codes_pressed.clear()
+      @key_codes_released.clear()
+      @pointer_button_codes_down.clear()
+      @pointer_button_codes_pressed.clear()
+      @pointer_button_codes_released.clear()
+      @pointer_motion = Vector2()
+      @wheel_motion = Vector2()
+      @text_characters = ""
+      @touch_contacts.clear()
+      mut index: size_t = 0
+      while index < #@gamepad_states
+        mut gamepad = @gamepad_states[index]
+        gamepad.clear_held_state()
+        @gamepad_states[index] = gamepad
+        index = index + size_t::from(1)
+      @has_focus = false
+    else
+      @has_focus = true
+
+  is_focused = -> bool
+    @has_focus
+
+  mut set_viewport = (width_pixels: int, height_pixels: int) -> void
+    @viewport_width_pixels = width_pixels
+    @viewport_height_pixels = height_pixels
+
+  viewport_width = -> int
+    @viewport_width_pixels
+
+  viewport_height = -> int
+    @viewport_height_pixels
+
+  mut set_device_pixel_ratio = (ratio: double) -> void
+    if ratio > 0.0
+      @device_pixel_scale = ratio
+
+  device_pixel_ratio = -> double
+    @device_pixel_scale
+
+  gamepad_count = -> size_t
+    #@gamepad_states
+
+  gamepad_at = (index: int) -> GamepadState?
+    if index < 0 or index >= #@gamepad_states
+      return none
+    @gamepad_states[index]
+
+  mut set_gamepad = (index: int, state: GamepadState) -> void
+    if index < 0 or index >= #@gamepad_states
+      return
+    @gamepad_states[index] = state
+
+  mut set_gamepad_connected = (index: int, connected: bool) -> void
+    if index < 0 or index >= #@gamepad_states
+      return
+    mut gamepad = @gamepad_states[index]
+    gamepad.set_connected(connected)
+    @gamepad_states[index] = gamepad
+
+  mut set_gamepad_button = (index: int, button: GamepadButton, down: bool) -> void
+    if index < 0 or index >= #@gamepad_states
+      return
+    mut gamepad = @gamepad_states[index]
+    gamepad.set_button(button, down)
+    @gamepad_states[index] = gamepad
+
+  mut set_gamepad_axis = (index: int, axis: GamepadAxis, value: double) -> void
+    if index < 0 or index >= #@gamepad_states
+      return
+    mut gamepad = @gamepad_states[index]
+    gamepad.set_axis(axis, value)
+    @gamepad_states[index] = gamepad
+
+  mut add_gamepad_button_pressed_edge = (index: int, button: GamepadButton) -> void
+    if index < 0 or index >= #@gamepad_states
+      return
+    mut gamepad = @gamepad_states[index]
+    gamepad.add_button_pressed_edge(button)
+    @gamepad_states[index] = gamepad
+
+  mut add_gamepad_button_released_edge = (index: int, button: GamepadButton) -> void
+    if index < 0 or index >= #@gamepad_states
+      return
+    mut gamepad = @gamepad_states[index]
+    gamepad.add_button_released_edge(button)
+    @gamepad_states[index] = gamepad
+
+  is_gamepad_connected = (index: int) -> bool
+    if index < 0 or index >= #@gamepad_states
+      return false
+    @gamepad_states[index].is_connected()
+
+  is_gamepad_button_down = (index: int, button: GamepadButton) -> bool
+    if index < 0 or index >= #@gamepad_states
+      return false
+    @gamepad_states[index].is_button_down(button)
+
+  was_gamepad_button_pressed = (index: int, button: GamepadButton) -> bool
+    if index < 0 or index >= #@gamepad_states
+      return false
+    @gamepad_states[index].was_button_pressed(button)
+
+  was_gamepad_button_released = (index: int, button: GamepadButton) -> bool
+    if index < 0 or index >= #@gamepad_states
+      return false
+    @gamepad_states[index].was_button_released(button)
+
+  gamepad_axis_value = (index: int, axis: GamepadAxis) -> double
+    if index < 0 or index >= #@gamepad_states
+      return 0.0
+    @gamepad_states[index].axis_value(axis)
+
+  -- Copies held state, touches and metadata from another snapshot without
+  -- copying edges, accumulated text, wheel or pointer motion.
+  mut copy_held_state_from = (other: InputSnapshot) -> void
+    @key_codes_down = other.key_codes_down
+    @key_codes_pressed = []
+    @key_codes_released = []
+    @pointer_location = other.pointer_location
+    @pointer_motion = Vector2()
+    @pointer_button_codes_down = other.pointer_button_codes_down
+    @pointer_button_codes_pressed = []
+    @pointer_button_codes_released = []
+    @wheel_motion = Vector2()
+    @text_characters = ""
+    @has_focus = other.has_focus
+    @viewport_width_pixels = other.viewport_width_pixels
+    @viewport_height_pixels = other.viewport_height_pixels
+    @device_pixel_scale = other.device_pixel_scale
+    mut gamepads: vector<GamepadState> = []
+    mut index: size_t = 0
+    while index < #other.gamepad_states
+      mut gamepad = other.gamepad_states[index]
+      gamepad.clear_frame_edges()
+      gamepads.push(gamepad)
+      index = index + size_t::from(1)
+    @gamepad_states = gamepads
+    @touch_contacts = other.touch_contacts
+
+-- Binding of one keyboard key to an action.
+rune KeyBinding
+  action: ActionId
+  key: Key
+
+  constructor(action: ActionId = ActionId(), key: Key = Key())
+    @action = action
+    @key = key
+
+-- Binding of one pointer button to an action.
+rune PointerButtonBinding
+  action: ActionId
+  button: PointerButton
+
+  constructor(action: ActionId = ActionId(), button: PointerButton = PointerButton())
+    @action = action
+    @button = button
+
+-- Binding of one gamepad button slot to an action.
+rune GamepadButtonBinding
+  gamepad_index: int
+  action: ActionId
+  button: GamepadButton
+
+  constructor(gamepad_index: int = 0, action: ActionId = ActionId(), button: GamepadButton = GamepadButton())
+    @gamepad_index = gamepad_index
+    @action = action
+    @button = button
+
+-- Binding of one gamepad axis to a signed action axis.
+rune GamepadAxisBinding
+  gamepad_index: int
+  action: ActionId
+  axis: GamepadAxis
+  dead_zone: double
+  direction: double
+
+  constructor(gamepad_index: int = 0, action: ActionId = ActionId(), axis: GamepadAxis = GamepadAxis(), dead_zone: double = 0.15, direction: double = 1.0)
+    @gamepad_index = gamepad_index
+    @action = action
+    @axis = axis
+    @dead_zone = dead_zone
+    @direction = direction
+
+-- Maps physical bindings to action identifiers.
+rune InputMap
+  private key_bindings: vector<KeyBinding>
+  private pointer_button_bindings: vector<PointerButtonBinding>
+  private gamepad_button_bindings: vector<GamepadButtonBinding>
+  private gamepad_axis_bindings: vector<GamepadAxisBinding>
+
+  constructor()
+    @key_bindings = []
+    @pointer_button_bindings = []
+    @gamepad_button_bindings = []
+    @gamepad_axis_bindings = []
+
+enchanting InputMap
+  mut bind_key = (action: ActionId, key: Key) -> void
+    @key_bindings.push(KeyBinding(action, key))
+
+  mut bind_pointer_button = (action: ActionId, button: PointerButton) -> void
+    @pointer_button_bindings.push(PointerButtonBinding(action, button))
+
+  mut bind_gamepad_button = (gamepad_index: int, action: ActionId, button: GamepadButton) -> void
+    @gamepad_button_bindings.push(GamepadButtonBinding(gamepad_index, action, button))
+
+  mut bind_gamepad_axis = (gamepad_index: int, action: ActionId, axis: GamepadAxis, dead_zone: double = 0.15, direction: double = 1.0) -> bool
+    if dead_zone < 0.0 or dead_zone >= 1.0 or(direction != 1.0 and direction != -1.0)
+      return false
+    @gamepad_axis_bindings.push(GamepadAxisBinding(gamepad_index, action, axis, dead_zone, direction))
+    true
+
+  mut clear_bindings = -> void
+    @key_bindings.clear()
+    @pointer_button_bindings.clear()
+    @gamepad_button_bindings.clear()
+    @gamepad_axis_bindings.clear()
+
+  is_action_down = (action: ActionId, snapshot: InputSnapshot) -> bool
+    action_code = action.code()
+    mut index: size_t = 0
+    while index < #@key_bindings
+      binding = @key_bindings[index]
+      if binding.action.code() == action_code and snapshot.is_key_down(binding.key)
+        return true
+      index = index + size_t::from(1)
+    index = size_t::from(0)
+    while index < #@pointer_button_bindings
+      binding = @pointer_button_bindings[index]
+      if binding.action.code() == action_code and snapshot.is_pointer_button_down(binding.button)
+        return true
+      index = index + size_t::from(1)
+    index = size_t::from(0)
+    while index < #@gamepad_button_bindings
+      binding = @gamepad_button_bindings[index]
+      if binding.action.code() == action_code and snapshot.is_gamepad_button_down(binding.gamepad_index, binding.button)
+        return true
+      index = index + size_t::from(1)
+    false
+
+  was_action_pressed = (action: ActionId, snapshot: InputSnapshot) -> bool
+    action_code = action.code()
+    mut index: size_t = 0
+    while index < #@key_bindings
+      binding = @key_bindings[index]
+      if binding.action.code() == action_code and snapshot.was_key_pressed(binding.key)
+        return true
+      index = index + size_t::from(1)
+    index = size_t::from(0)
+    while index < #@pointer_button_bindings
+      binding = @pointer_button_bindings[index]
+      if binding.action.code() == action_code and snapshot.was_pointer_button_pressed(binding.button)
+        return true
+      index = index + size_t::from(1)
+    index = size_t::from(0)
+    while index < #@gamepad_button_bindings
+      binding = @gamepad_button_bindings[index]
+      if binding.action.code() == action_code and snapshot.was_gamepad_button_pressed(binding.gamepad_index, binding.button)
+        return true
+      index = index + size_t::from(1)
+    false
+
+  was_action_released = (action: ActionId, snapshot: InputSnapshot) -> bool
+    action_code = action.code()
+    mut index: size_t = 0
+    while index < #@key_bindings
+      binding = @key_bindings[index]
+      if binding.action.code() == action_code and snapshot.was_key_released(binding.key)
+        return true
+      index = index + size_t::from(1)
+    index = size_t::from(0)
+    while index < #@pointer_button_bindings
+      binding = @pointer_button_bindings[index]
+      if binding.action.code() == action_code and snapshot.was_pointer_button_released(binding.button)
+        return true
+      index = index + size_t::from(1)
+    index = size_t::from(0)
+    while index < #@gamepad_button_bindings
+      binding = @gamepad_button_bindings[index]
+      if binding.action.code() == action_code and snapshot.was_gamepad_button_released(binding.gamepad_index, binding.button)
+        return true
+      index = index + size_t::from(1)
+    false
+
+  action_axis = (action: ActionId, snapshot: InputSnapshot) -> double
+    action_code = action.code()
+    mut result: double = 0.0
+    mut best_magnitude: double = 0.0
+    mut index: size_t = 0
+    while index < #@gamepad_axis_bindings
+      binding = @gamepad_axis_bindings[index]
+      if binding.action.code() == action_code
+        raw_value = snapshot.gamepad_axis_value(binding.gamepad_index, binding.axis)
+        mut magnitude: double = raw_value
+        if magnitude < 0.0
+          magnitude = -magnitude
+        mut axis_value: double = 0.0
+        if magnitude > binding.dead_zone
+          mut sign: double = 1.0
+          if raw_value < 0.0
+            sign = -1.0
+          axis_value = sign * (magnitude - binding.dead_zone) / (1.0 - binding.dead_zone) * binding.direction
+        if magnitude > best_magnitude
+          best_magnitude = magnitude
+          result = axis_value
+      index = index + size_t::from(1)
+    result
+
+-- Filters input for gameplay and UI, and latches fixed-step edges.
+rune InputGate
+  private current_raw: InputSnapshot
+  private current_claims: UiClaims
+  private modal_override_active: bool
+  private current_gameplay: InputSnapshot
+  private latched_key_presses: vector<int>
+  private latched_key_releases: vector<int>
+  private latched_pointer_presses: vector<int>
+  private latched_pointer_releases: vector<int>
+  private latched_gamepad_presses: vector<int>
+  private latched_gamepad_releases: vector<int>
+  private latched_text: string
+  private latched_wheel: Vector2
+  private latched_pointer_movement: Vector2
+  private suppressed_pointer_buttons: vector<int>
+
+  constructor()
+    @current_raw = InputSnapshot()
+    @current_claims = UiClaims()
+    @modal_override_active = false
+    @current_gameplay = InputSnapshot()
+    @latched_key_presses = []
+    @latched_key_releases = []
+    @latched_pointer_presses = []
+    @latched_pointer_releases = []
+    @latched_gamepad_presses = []
+    @latched_gamepad_releases = []
+    @latched_text = ""
+    @latched_wheel = Vector2()
+    @latched_pointer_movement = Vector2()
+    @suppressed_pointer_buttons = []
+
+enchanting InputGate
+  -- Begins a frame with the raw snapshot, previous UI claims and optional
+  -- immediate modal override. Builds the gated gameplay snapshot and adds its
+  -- edges, text, wheel and pointer motion to the latches for the next first
+  -- fixed step.
+  mut begin_frame = (raw_snapshot: InputSnapshot, claims: UiClaims, modal_override: bool) -> void
+    @current_raw = raw_snapshot
+    @current_claims = claims
+    @modal_override_active = modal_override
+    if not raw_snapshot.is_focused()
+      @reset_latches()
+    mut gated = InputSnapshot()
+    gated.set_viewport(raw_snapshot.viewport_width(), raw_snapshot.viewport_height())
+    gated.set_device_pixel_ratio(raw_snapshot.device_pixel_ratio())
+    gated.set_focus(raw_snapshot.is_focused())
+    gated.set_pointer_position(raw_snapshot.pointer_position())
+    blocked = modal_override or claims.is_modal()
+    if not blocked
+      blocked_keyboard = claims.keyboard_claimed()
+      pointer_claimed = claims.pointer_claimed(raw_snapshot.pointer_position())
+      mut raw_down_index: size_t = 0
+      while raw_down_index < raw_snapshot.pointer_button_down_count()
+        button_option = raw_snapshot.pointer_button_down_at(raw_down_index)
+        if button_option.is_some()
+          button: PointerButton = button_option.value()
+          if pointer_claimed
+            if not @suppressed_pointer_buttons.contains(button.code())
+              @suppressed_pointer_buttons.push(button.code())
+          else if not @suppressed_pointer_buttons.contains(button.code())
+            gated.set_pointer_button_down(button, true)
+        raw_down_index = raw_down_index + size_t::from(1)
+      mut pressed_index: size_t = 0
+      while pressed_index < raw_snapshot.pointer_button_pressed_count()
+        button_option = raw_snapshot.pointer_button_pressed_at(pressed_index)
+        if button_option.is_some()
+          button: PointerButton = button_option.value()
+          if not pointer_claimed and not @suppressed_pointer_buttons.contains(button.code())
+            gated.add_pointer_button_pressed_edge(button)
+        pressed_index = pressed_index + size_t::from(1)
+      mut released_index: size_t = 0
+      while released_index < raw_snapshot.pointer_button_released_count()
+        button_option = raw_snapshot.pointer_button_released_at(released_index)
+        if button_option.is_some()
+          button: PointerButton = button_option.value()
+          if @suppressed_pointer_buttons.contains(button.code())
+            mut remove_index: size_t = 0
+            while remove_index < #@suppressed_pointer_buttons
+              if @suppressed_pointer_buttons[remove_index] == button.code()
+                @suppressed_pointer_buttons.remove_at(remove_index)
+                break
+              remove_index = remove_index + size_t::from(1)
+          else if not pointer_claimed
+            gated.add_pointer_button_released_edge(button)
+        released_index = released_index + size_t::from(1)
+      mut kept_suppressed: vector<int> = []
+      mut suppressed_index: size_t = 0
+      while suppressed_index < #@suppressed_pointer_buttons
+        suppressed_code = @suppressed_pointer_buttons[suppressed_index]
+        if raw_snapshot.is_pointer_button_down(PointerButton(suppressed_code))
+          kept_suppressed.push(suppressed_code)
+        suppressed_index = suppressed_index + size_t::from(1)
+      @suppressed_pointer_buttons = kept_suppressed
+      if not pointer_claimed
+        gated.set_pointer_delta(raw_snapshot.pointer_delta())
+        gated.set_wheel_delta(raw_snapshot.wheel_delta())
+        mut touch_index: size_t = 0
+        while touch_index < raw_snapshot.touch_count()
+          contact_option = raw_snapshot.touch_at(touch_index)
+          if contact_option.is_some()
+            contact: TouchContact = contact_option.value()
+            gated.add_touch(contact)
+          touch_index = touch_index + size_t::from(1)
+      if not blocked_keyboard
+        mut key_index: size_t = 0
+        while key_index < raw_snapshot.key_down_count()
+          key_option = raw_snapshot.key_down_at(key_index)
+          if key_option.is_some()
+            key: Key = key_option.value()
+            gated.set_key_down(key, true)
+          key_index = key_index + size_t::from(1)
+        key_index = size_t::from(0)
+        while key_index < raw_snapshot.key_pressed_count()
+          key_option = raw_snapshot.key_pressed_at(key_index)
+          if key_option.is_some()
+            key: Key = key_option.value()
+            gated.add_key_pressed_edge(key)
+          key_index = key_index + size_t::from(1)
+        key_index = size_t::from(0)
+        while key_index < raw_snapshot.key_released_count()
+          key_option = raw_snapshot.key_released_at(key_index)
+          if key_option.is_some()
+            key: Key = key_option.value()
+            gated.add_key_released_edge(key)
+          key_index = key_index + size_t::from(1)
+      if not claims.text_claimed()
+        gated.set_text_input(raw_snapshot.text_input())
+      mut gamepad_index: int = 0
+      while gamepad_index < 4
+        gamepad_option = raw_snapshot.gamepad_at(gamepad_index)
+        if gamepad_option.is_some()
+          gamepad: GamepadState = gamepad_option.value()
+          gated.set_gamepad(gamepad_index, gamepad)
+        gamepad_index = gamepad_index + 1
+    @current_gameplay = gated
+    if raw_snapshot.is_focused()
+      @latch_from(gated)
+
+  -- Gated input for this frame's variable update. It includes this frame's
+  -- filtered edges but not edges latched from earlier frames without steps.
+  gameplay_input = -> InputSnapshot
+    @current_gameplay
+
+  -- Raw snapshot for the UI layer built later this frame.
+  ui_input = -> InputSnapshot
+    @current_raw
+
+  -- Input for one fixed step. Step index 0 consumes all latched edges, text,
+  -- wheel and pointer motion; later steps in the same frame contain held state
+  -- only.
+  mut fixed_step_input = (step_index: int) -> InputSnapshot
+    mut step_snapshot = InputSnapshot()
+    step_snapshot.copy_held_state_from(@current_gameplay)
+    if step_index == 0
+      mut index: size_t = 0
+      while index < #@latched_key_presses
+        key = Key(@latched_key_presses[index])
+        step_snapshot.set_key_down(key, true)
+        step_snapshot.add_key_pressed_edge(key)
+        index = index + size_t::from(1)
+      index = size_t::from(0)
+      while index < #@latched_key_releases
+        key = Key(@latched_key_releases[index])
+        step_snapshot.set_key_down(key, false)
+        step_snapshot.add_key_released_edge(key)
+        index = index + size_t::from(1)
+      index = size_t::from(0)
+      while index < #@latched_pointer_presses
+        button = PointerButton(@latched_pointer_presses[index])
+        step_snapshot.set_pointer_button_down(button, true)
+        step_snapshot.add_pointer_button_pressed_edge(button)
+        index = index + size_t::from(1)
+      index = size_t::from(0)
+      while index < #@latched_pointer_releases
+        button = PointerButton(@latched_pointer_releases[index])
+        step_snapshot.set_pointer_button_down(button, false)
+        step_snapshot.add_pointer_button_released_edge(button)
+        index = index + size_t::from(1)
+      index = size_t::from(0)
+      while index < #@latched_gamepad_presses
+        encoded = @latched_gamepad_presses[index]
+        gamepad_index = encoded / 1000
+        button_code = encoded % 1000
+        step_snapshot.add_gamepad_button_pressed_edge(gamepad_index, GamepadButton(button_code))
+        index = index + size_t::from(1)
+      index = size_t::from(0)
+      while index < #@latched_gamepad_releases
+        encoded = @latched_gamepad_releases[index]
+        gamepad_index = encoded / 1000
+        button_code = encoded % 1000
+        step_snapshot.add_gamepad_button_released_edge(gamepad_index, GamepadButton(button_code))
+        index = index + size_t::from(1)
+      step_snapshot.set_pointer_delta(@latched_pointer_movement)
+      step_snapshot.set_wheel_delta(@latched_wheel)
+      step_snapshot.set_text_input(@latched_text)
+      @latched_key_presses.clear()
+      @latched_key_releases.clear()
+      @latched_pointer_presses.clear()
+      @latched_pointer_releases.clear()
+      @latched_gamepad_presses.clear()
+      @latched_gamepad_releases.clear()
+      @latched_text = ""
+      @latched_wheel = Vector2()
+      @latched_pointer_movement = Vector2()
+    step_snapshot
+
+  -- Discards all latches and suppressed pointer buttons. Call on screen
+  -- transitions or when input history must not cross a boundary.
+  mut reset_latches = -> void
+    @latched_key_presses.clear()
+    @latched_key_releases.clear()
+    @latched_pointer_presses.clear()
+    @latched_pointer_releases.clear()
+    @latched_gamepad_presses.clear()
+    @latched_gamepad_releases.clear()
+    @latched_text = ""
+    @latched_wheel = Vector2()
+    @latched_pointer_movement = Vector2()
+    @suppressed_pointer_buttons.clear()
+
+  private mut latch_from = (snapshot: InputSnapshot) -> void
+    mut index: size_t = 0
+    while index < snapshot.key_pressed_count()
+      key_option = snapshot.key_pressed_at(index)
+      if key_option.is_some()
+        code = key_option.value().code()
+        if not @latched_key_presses.contains(code)
+          @latched_key_presses.push(code)
+      index = index + size_t::from(1)
+    index = size_t::from(0)
+    while index < snapshot.key_released_count()
+      key_option = snapshot.key_released_at(index)
+      if key_option.is_some()
+        code = key_option.value().code()
+        if not @latched_key_releases.contains(code)
+          @latched_key_releases.push(code)
+      index = index + size_t::from(1)
+    index = size_t::from(0)
+    while index < snapshot.pointer_button_pressed_count()
+      button_option = snapshot.pointer_button_pressed_at(index)
+      if button_option.is_some()
+        code = button_option.value().code()
+        if not @latched_pointer_presses.contains(code)
+          @latched_pointer_presses.push(code)
+      index = index + size_t::from(1)
+    index = size_t::from(0)
+    while index < snapshot.pointer_button_released_count()
+      button_option = snapshot.pointer_button_released_at(index)
+      if button_option.is_some()
+        code = button_option.value().code()
+        if not @latched_pointer_releases.contains(code)
+          @latched_pointer_releases.push(code)
+      index = index + size_t::from(1)
+    mut gamepad_index: int = 0
+    while gamepad_index < 4
+      gamepad_option = snapshot.gamepad_at(gamepad_index)
+      if gamepad_option.is_some()
+        gamepad: GamepadState = gamepad_option.value()
+        mut button_index: size_t = 0
+        while button_index < gamepad.button_pressed_count()
+          button_option = gamepad.button_pressed_at(button_index)
+          if button_option.is_some()
+            encoded = gamepad_index * 1000 + button_option.value().code()
+            if not @latched_gamepad_presses.contains(encoded)
+              @latched_gamepad_presses.push(encoded)
+          button_index = button_index + size_t::from(1)
+        button_index = size_t::from(0)
+        while button_index < gamepad.button_released_count()
+          button_option = gamepad.button_released_at(button_index)
+          if button_option.is_some()
+            encoded = gamepad_index * 1000 + button_option.value().code()
+            if not @latched_gamepad_releases.contains(encoded)
+              @latched_gamepad_releases.push(encoded)
+          button_index = button_index + size_t::from(1)
+      gamepad_index = gamepad_index + 1
+    @latched_text = @latched_text + snapshot.text_input()
+    @latched_wheel = @latched_wheel.added(snapshot.wheel_delta())
+    @latched_pointer_movement = @latched_pointer_movement.added(snapshot.pointer_delta())

@@ -9,6 +9,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- F2 neutral frame contracts: deterministic `FixedClock`, 2D/3D math values and cameras, `InputSnapshot`/`InputMap`/`InputGate`, neutral `UiClaims`, typed generational asset handles and `AssetTable`, ordered `DrawList`/`DrawCommand`, `AudioFrame`/`AudioCommand`, and `FrameOutput`/host requests/capabilities/diagnostics.
+- F2 2D draw command catalog, declared 3D command contract, explicit stable ordering by layer/depth/entity/sequence, UI click-through prevention, pointer drag suppression, cross-frame input edge latching and deferred asset release lifecycle.
+- F2 tests for math, fixed clock, input snapshots, actions, input gating and UI claims, draw/audio contracts, asset lifecycle and frame ordering; internal headless frame test support under `tests/support/`.
+- F2 frame-primitives benchmark and recorded results in `benchmarks/RESULTS.md`, plus guides `docs/INPUT.md`, `docs/UI_ARBITRATION.md`, `docs/RENDER_CONTRACT.md`, `docs/ASSETS.md` and `docs/AUDIO.md`.
+- F2 documentation updates to design, frame contract, test matrix, README and language notes for code-generation, default-construction, conversion and collection findings.
 - F1 storage primitives in `src/storage.pengu`: opaque `EntityId`, O(1)
   generational `EntityRegistry` with permanent slot retirement, and typed
   sparse-set `Pool<T>` with swap-remove, generation/world validation and stale

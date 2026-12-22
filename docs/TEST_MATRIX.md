@@ -211,6 +211,39 @@ pengu run benchmarks/flow.pengu
 
 Recorded F1 results and environment details are in `benchmarks/RESULTS.md`.
 
+## 3c. F2 production tests (current)
+
+F2 adds neutral frame contracts on top of F1 storage and flow. These programs
+run headlessly and must pass with `pengu test tests`.
+
+| File | Covers | Key assertions |
+|---|---|---|
+| `tests/math_geometry.test.pengu` | `Vector2/3`, `Rectangle`, `Color`, `Matrix4`, `Quaternion`, transforms, 2D/3D cameras | Reference arithmetic, clamping, rotation/translation composition, transposes, quaternion rotation, camera round trip and look-at view |
+| `tests/time_clock.test.pengu` | `FixedClock`, `FrameTiming`, `StepTiming` | 0/1/many steps, accumulation alpha, max-step discard accounting, frame-delta clamp, pause, time scale, reset, invalid configuration rejection |
+| `tests/input_snapshot.test.pengu` | Neutral input values and snapshot builders | Key/pointer/gamepad edges, held state vs edges, focus loss clearing, wheel/touch/text/metadata, held-state copy without edges |
+| `tests/input_actions.test.pengu` | `ActionId`, `InputMap` | Keyboard/pointer/gamepad buttons, press/release edges, dead-zone remapping, sign/direction, largest binding selection, invalid binding checks, clear |
+| `tests/input_gate.test.pengu` | `UiClaims`, `PointerClaim`, `InputGate` | Claimed click blocked for gameplay but present in UI input, clipping, modal override and modal claims, keyboard/text capture, edge/text/wheel/motion latching across zero-step frames, later-step held state, focus loss, pointer drag suppression, reset latches |
+| `tests/asset_table.test.pengu` | Typed handles, `AssetTable` | All eight kinds, deduplicated loading, completion/failure, stale/double events, release while loading, acknowledgement, slot reuse generation, stale completion/ack rejection |
+| `tests/render_contract.test.pengu` | `DrawList`, command accessors, ordering | 2D/3D payload accessors, no-payload markers, explicit layer/depth/entity/sequence ordering, stable ties, clear and sequence reset, blend mode queries |
+| `tests/audio_contract.test.pengu` | `AudioFrame`, `FrameOutput` | All audio payloads and accessors, ordering, clear, host requests, asset request/release lists, diagnostics reset, capabilities retained |
+| `tests/frame_order.test.pengu` | Frame-contract integration | 0/1/many fixed steps, edge delivery exactly once, pause retention, transition stopping remaining steps and clock reset, intent transition, UI claim click and next-frame intent, late asset completion, deferred release, focus-loss latches |
+
+Test support for F2 lives in `tests/support/frame_test_host.pengu`: a
+`FrameRecorder` that stores `FrameOutput` values, a `ScriptedInput` sequence
+and a `focused_snapshot()` helper for tests. These are internal test helpers,
+not production API.
+
+### F2 benchmark commands
+
+```sh
+pengu run benchmarks/frame_primitives.pengu
+```
+
+Results are recorded in `benchmarks/RESULTS.md` under
+`F2 — Frame primitives baseline`. The benchmark measures fixed clock frames,
+input-gate begin/latch/fixed-step work, draw-list append and stable sort, and
+asset lifecycle cycles.
+
 ## 4. Required commands at each phase gate
 
 ```sh

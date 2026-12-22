@@ -1,0 +1,81 @@
+-- F2 action mapping contract: keyboard, pointer, gamepad buttons and axes
+-- with dead zones, edges and binding validation.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+
+move_forward = orquium::ActionId(1)
+move_backward = orquium::ActionId(2)
+jump = orquium::ActionId(3)
+look_vertical = orquium::ActionId(4)
+
+test_keyboard_and_pointer_actions = -> void
+  test::is_true(move_forward.equals(orquium::ActionId(1)), "action id equality")
+  test::is_false(move_forward.equals(jump), "distinct action ids differ")
+
+  mut mapping = orquium::InputMap()
+  mapping.bind_key(move_forward, orquium::key_w)
+  mapping.bind_key(move_backward, orquium::key_s)
+  mapping.bind_pointer_button(jump, orquium::pointer_button_left)
+
+  mut snapshot = orquium::InputSnapshot()
+  snapshot.set_key(orquium::key_w, true)
+  test::is_true(mapping.is_action_down(move_forward, snapshot), "W holds move forward")
+  test::is_true(mapping.was_action_pressed(move_forward, snapshot), "W presses move forward")
+  test::is_false(mapping.is_action_down(move_backward, snapshot), "S not held")
+  test::is_false(mapping.is_action_down(jump, snapshot), "jump not held")
+
+  snapshot.clear_frame_edges()
+  snapshot.set_key(orquium::key_w, false)
+  test::is_false(mapping.is_action_down(move_forward, snapshot), "W released")
+  test::is_true(mapping.was_action_released(move_forward, snapshot), "release edge")
+  test::is_false(mapping.was_action_pressed(move_forward, snapshot), "press edge consumed")
+
+  snapshot.set_pointer_button(orquium::pointer_button_left, true)
+  test::is_true(mapping.is_action_down(jump, snapshot), "left click holds jump")
+  test::is_true(mapping.was_action_pressed(jump, snapshot), "left click presses jump")
+
+test_gamepad_button_and_axis_actions = -> void
+  mut mapping = orquium::InputMap()
+  mapping.bind_gamepad_button(0, jump, orquium::gamepad_button_a)
+  test::is_false(mapping.bind_gamepad_axis(0, look_vertical, orquium::gamepad_axis_left_y, -0.1, 1.0), "negative dead zone rejected")
+  test::is_false(mapping.bind_gamepad_axis(0, look_vertical, orquium::gamepad_axis_left_y, 1.0, 1.0), "full dead zone rejected")
+  test::is_false(mapping.bind_gamepad_axis(0, look_vertical, orquium::gamepad_axis_left_y, 0.2, 2.0), "invalid direction rejected")
+  test::is_true(mapping.bind_gamepad_axis(0, look_vertical, orquium::gamepad_axis_left_y, 0.2, 1.0), "valid axis binding")
+
+  mut snapshot = orquium::InputSnapshot()
+  snapshot.set_gamepad_connected(0, true)
+  snapshot.set_gamepad_button(0, orquium::gamepad_button_a, true)
+  test::is_true(mapping.is_action_down(jump, snapshot), "gamepad A holds jump")
+  test::is_true(mapping.was_action_pressed(jump, snapshot), "gamepad A presses jump")
+  snapshot.set_gamepad_button(0, orquium::gamepad_button_a, false)
+  test::is_true(mapping.was_action_released(jump, snapshot), "gamepad A releases jump")
+
+  snapshot.set_gamepad_axis(0, orquium::gamepad_axis_left_y, 0.1)
+  test::equal(mapping.action_axis(look_vertical, snapshot), 0.0, "inside dead zone is zero")
+  snapshot.set_gamepad_axis(0, orquium::gamepad_axis_left_y, 0.6)
+  mut emitted = mapping.action_axis(look_vertical, snapshot)
+  test::is_true(emitted > 0.49 and emitted < 0.51, "dead zone remaps positive axis")
+  snapshot.set_gamepad_axis(0, orquium::gamepad_axis_left_y, -0.6)
+  emitted = mapping.action_axis(look_vertical, snapshot)
+  test::is_true(emitted > -0.51 and emitted < -0.49, "dead zone remaps negative axis")
+  snapshot.set_gamepad_axis(0, orquium::gamepad_axis_left_y, 1.0)
+  emitted = mapping.action_axis(look_vertical, snapshot)
+  test::is_true(emitted > 0.99 and emitted < 1.01, "full axis reaches one")
+
+  mapping.bind_gamepad_axis(1, look_vertical, orquium::gamepad_axis_right_y, 0.0, -1.0)
+  snapshot.set_gamepad_axis(1, orquium::gamepad_axis_right_y, 0.4)
+  snapshot.set_gamepad_axis(0, orquium::gamepad_axis_left_y, 0.8)
+  emitted = mapping.action_axis(look_vertical, snapshot)
+  test::is_true(emitted > 0.74 and emitted < 0.76, "largest axis binding wins")
+  snapshot.set_gamepad_axis(0, orquium::gamepad_axis_left_y, 0.0)
+  emitted = mapping.action_axis(look_vertical, snapshot)
+  test::is_true(emitted > -0.41 and emitted < -0.39, "negative direction inverts axis")
+
+  mapping.clear_bindings()
+  test::is_false(mapping.is_action_down(jump, snapshot), "cleared bindings do nothing")
+  test::equal(mapping.action_axis(look_vertical, snapshot), 0.0, "cleared axis bindings are zero")
+
+main = -> void
+  test_keyboard_and_pointer_actions()
+  test_gamepad_button_and_axis_actions()

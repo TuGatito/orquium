@@ -1,0 +1,446 @@
+-- Backend-neutral 2D and 3D math values.
+--
+-- Conventions:
+-- - Right-handed world space; +X right, +Y up, -Z forward for cameras.
+-- - Rotations and field-of-view angles are in radians.
+-- - Colors use red/green/blue/alpha components in the 0..1 range.
+-- - Matrix4 is stored column-major (column * 4 + row) and multiplies column
+--   vectors. Default construction is the identity matrix.
+-- - All values are plain data with no backend types or global state.
+
+realm orquium
+
+invoke "std/math"
+
+-- Two-dimensional vector with double precision components.
+rune Vector2
+  x: double
+  y: double
+
+  constructor(x: double = 0.0, y: double = 0.0)
+    @x = x
+    @y = y
+
+enchanting Vector2
+  added = (other: Vector2) -> Vector2
+    Vector2(@x + other.x, @y + other.y)
+
+  subtracted = (other: Vector2) -> Vector2
+    Vector2(@x - other.x, @y - other.y)
+
+  scaled = (factor: double) -> Vector2
+    Vector2(@x * factor, @y * factor)
+
+  negated = -> Vector2
+    Vector2(-@x, -@y)
+
+  length_squared = -> double
+    @x * @x + @y * @y
+
+  length = -> double
+    math::sqrt(@x * @x + @y * @y)
+
+  normalized = -> Vector2
+    magnitude = @length()
+    if magnitude == 0.0
+      return Vector2(0.0, 0.0)
+    Vector2(@x / magnitude, @y / magnitude)
+
+  dot = (other: Vector2) -> double
+    @x * other.x + @y * other.y
+
+  distance_to = (other: Vector2) -> double
+    @subtracted(other).length()
+
+  lerped = (other: Vector2, amount: double) -> Vector2
+    Vector2(@x + (other.x - @x) * amount, @y + (other.y - @y) * amount)
+
+-- Three-dimensional vector with double precision components.
+rune Vector3
+  x: double
+  y: double
+  z: double
+
+  constructor(x: double = 0.0, y: double = 0.0, z: double = 0.0)
+    @x = x
+    @y = y
+    @z = z
+
+enchanting Vector3
+  added = (other: Vector3) -> Vector3
+    Vector3(@x + other.x, @y + other.y, @z + other.z)
+
+  subtracted = (other: Vector3) -> Vector3
+    Vector3(@x - other.x, @y - other.y, @z - other.z)
+
+  scaled = (factor: double) -> Vector3
+    Vector3(@x * factor, @y * factor, @z * factor)
+
+  multiplied = (other: Vector3) -> Vector3
+    Vector3(@x * other.x, @y * other.y, @z * other.z)
+
+  negated = -> Vector3
+    Vector3(-@x, -@y, -@z)
+
+  length_squared = -> double
+    @x * @x + @y * @y + @z * @z
+
+  length = -> double
+    math::sqrt(@x * @x + @y * @y + @z * @z)
+
+  normalized = -> Vector3
+    magnitude = @length()
+    if magnitude == 0.0
+      return Vector3(0.0, 0.0, 0.0)
+    Vector3(@x / magnitude, @y / magnitude, @z / magnitude)
+
+  dot = (other: Vector3) -> double
+    @x * other.x + @y * other.y + @z * other.z
+
+  cross = (other: Vector3) -> Vector3
+    Vector3(@y * other.z - @z * other.y, @z * other.x - @x * other.z, @x * other.y - @y * other.x)
+
+  distance_to = (other: Vector3) -> double
+    @subtracted(other).length()
+
+  lerped = (other: Vector3, amount: double) -> Vector3
+    Vector3(@x + (other.x - @x) * amount, @y + (other.y - @y) * amount, @z + (other.z - @z) * amount)
+
+-- Four-dimensional vector with double precision components.
+rune Vector4
+  x: double
+  y: double
+  z: double
+  w: double
+
+  constructor(x: double = 0.0, y: double = 0.0, z: double = 0.0, w: double = 0.0)
+    @x = x
+    @y = y
+    @z = z
+    @w = w
+
+enchanting Vector4
+  added = (other: Vector4) -> Vector4
+    Vector4(@x + other.x, @y + other.y, @z + other.z, @w + other.w)
+
+  subtracted = (other: Vector4) -> Vector4
+    Vector4(@x - other.x, @y - other.y, @z - other.z, @w - other.w)
+
+  scaled = (factor: double) -> Vector4
+    Vector4(@x * factor, @y * factor, @z * factor, @w * factor)
+
+-- Axis-aligned rectangle in a two-dimensional space.
+rune Rectangle
+  x: double
+  y: double
+  width: double
+  height: double
+
+  constructor(x: double = 0.0, y: double = 0.0, width: double = 0.0, height: double = 0.0)
+    @x = x
+    @y = y
+    @width = width
+    @height = height
+
+enchanting Rectangle
+  right = -> double
+    @x + @width
+
+  bottom = -> double
+    @y + @height
+
+  contains = (point: Vector2) -> bool
+    point.x >= @x and point.x <= @x + @width and point.y >= @y and point.y <= @y + @height
+
+  intersects = (other: Rectangle) -> bool
+    @x <= other.x + other.width and other.x <= @x + @width and @y <= other.y + other.height and other.y <= @y + @height
+
+  inset = (amount: double) -> Rectangle
+    Rectangle(@x + amount, @y + amount, @width - amount * 2.0, @height - amount * 2.0)
+
+-- Linear RGBA color with components in the 0..1 range.
+rune Color
+  red: double
+  green: double
+  blue: double
+  alpha: double
+
+  constructor(red: double = 1.0, green: double = 1.0, blue: double = 1.0, alpha: double = 1.0)
+    @red = red
+    @green = green
+    @blue = blue
+    @alpha = alpha
+
+enchanting Color
+  clamped = -> Color
+    Color(math::clamp(@red, 0.0, 1.0), math::clamp(@green, 0.0, 1.0), math::clamp(@blue, 0.0, 1.0), math::clamp(@alpha, 0.0, 1.0))
+
+  with_alpha = (alpha: double) -> Color
+    Color(@red, @green, @blue, alpha)
+
+-- Column-major 4x4 matrix multiplying column vectors.
+rune Matrix4
+  entries: vector<double>
+
+  constructor(entries: vector<double> = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+    @entries = entries
+
+enchanting Matrix4
+  element = (row: int, column: int) -> double
+    @entries[column * 4 + row]
+
+  multiplied = (other: Matrix4) -> Matrix4
+    mut result_entries: vector<double> = []
+    mut column: int = 0
+    while column < 4
+      mut row: int = 0
+      while row < 4
+        mut sum: double = 0.0
+        mut inner: int = 0
+        while inner < 4
+          left_value = @entries[inner * 4 + row]
+          right_value = other.entries[column * 4 + inner]
+          sum = sum + left_value * right_value
+          inner = inner + 1
+        result_entries.push(sum)
+        row = row + 1
+      column = column + 1
+    Matrix4(result_entries)
+
+  transformed_direction = (direction: Vector3) -> Vector3
+    x_value = @entries[0] * direction.x + @entries[4] * direction.y + @entries[8] * direction.z
+    y_value = @entries[1] * direction.x + @entries[5] * direction.y + @entries[9] * direction.z
+    z_value = @entries[2] * direction.x + @entries[6] * direction.y + @entries[10] * direction.z
+    Vector3(x_value, y_value, z_value)
+
+  transformed_point = (point: Vector3) -> Vector3
+    x_value = @entries[0] * point.x + @entries[4] * point.y + @entries[8] * point.z + @entries[12]
+    y_value = @entries[1] * point.x + @entries[5] * point.y + @entries[9] * point.z + @entries[13]
+    z_value = @entries[2] * point.x + @entries[6] * point.y + @entries[10] * point.z + @entries[14]
+    w_value = @entries[3] * point.x + @entries[7] * point.y + @entries[11] * point.z + @entries[15]
+    if w_value != 0.0 and w_value != 1.0
+      return Vector3(x_value / w_value, y_value / w_value, z_value / w_value)
+    Vector3(x_value, y_value, z_value)
+
+  transposed = -> Matrix4
+    mut result_entries: vector<double> = []
+    mut column: int = 0
+    while column < 4
+      mut row: int = 0
+      while row < 4
+        result_entries.push(@entries[row * 4 + column])
+        row = row + 1
+      column = column + 1
+    Matrix4(result_entries)
+
+-- Rotation represented by a unit quaternion (x, y, z, w).
+rune Quaternion
+  x: double
+  y: double
+  z: double
+  w: double
+
+  constructor(x: double = 0.0, y: double = 0.0, z: double = 0.0, w: double = 1.0)
+    @x = x
+    @y = y
+    @z = z
+    @w = w
+
+enchanting Quaternion
+  normalized = -> Quaternion
+    magnitude = math::sqrt(@x * @x + @y * @y + @z * @z + @w * @w)
+    if magnitude == 0.0
+      return Quaternion(0.0, 0.0, 0.0, 1.0)
+    Quaternion(@x / magnitude, @y / magnitude, @z / magnitude, @w / magnitude)
+
+  conjugate = -> Quaternion
+    Quaternion(-@x, -@y, -@z, @w)
+
+  multiplied = (other: Quaternion) -> Quaternion
+    Quaternion(@w * other.x + @x * other.w + @y * other.z - @z * other.y, @w * other.y - @x * other.z + @y * other.w + @z * other.x, @w * other.z + @x * other.y - @y * other.x + @z * other.w, @w * other.w - @x * other.x - @y * other.y - @z * other.z)
+
+  rotated_vector = (vector: Vector3) -> Vector3
+    first = Vector3(@x, @y, @z).cross(vector).added(vector.scaled(@w))
+    second = Vector3(@x, @y, @z).cross(first)
+    vector.added(second.scaled(2.0))
+
+-- 2D transform applied as scale, then rotation, then translation.
+rune Transform2D
+  position: Vector2
+  rotation_radians: double
+  scale: Vector2
+
+  constructor(position: Vector2 = Vector2(), rotation_radians: double = 0.0, scale: Vector2 = Vector2(1.0, 1.0))
+    @position = position
+    @rotation_radians = rotation_radians
+    @scale = scale
+
+enchanting Transform2D
+  transformed_point = (point: Vector2) -> Vector2
+    scaled_x = point.x * @scale.x
+    scaled_y = point.y * @scale.y
+    cosine = math::cos(@rotation_radians)
+    sine = math::sin(@rotation_radians)
+    rotated_x = scaled_x * cosine - scaled_y * sine
+    rotated_y = scaled_x * sine + scaled_y * cosine
+    Vector2(@position.x + rotated_x, @position.y + rotated_y)
+
+  transformed_direction = (direction: Vector2) -> Vector2
+    scaled_x = direction.x * @scale.x
+    scaled_y = direction.y * @scale.y
+    cosine = math::cos(@rotation_radians)
+    sine = math::sin(@rotation_radians)
+    Vector2(scaled_x * cosine - scaled_y * sine, scaled_x * sine + scaled_y * cosine)
+
+-- 3D transform applied as scale, then quaternion rotation, then translation.
+rune Transform3D
+  position: Vector3
+  rotation: Quaternion
+  scale: Vector3
+
+  constructor(position: Vector3 = Vector3(), rotation: Quaternion = Quaternion(), scale: Vector3 = Vector3(1.0, 1.0, 1.0))
+    @position = position
+    @rotation = rotation
+    @scale = scale
+
+enchanting Transform3D
+  transformed_point = (point: Vector3) -> Vector3
+    scaled_point = point.multiplied(@scale)
+    rotated_point = @rotation.rotated_vector(scaled_point)
+    rotated_point.added(@position)
+
+  transformed_direction = (direction: Vector3) -> Vector3
+    scaled_direction = direction.multiplied(@scale)
+    @rotation.rotated_vector(scaled_direction)
+
+-- 2D camera. The offset is the screen position of the target in pixels.
+rune Camera2D
+  target: Vector2
+  offset: Vector2
+  rotation_radians: double
+  zoom: double
+
+  constructor(target: Vector2 = Vector2(), offset: Vector2 = Vector2(), rotation_radians: double = 0.0, zoom: double = 1.0)
+    @target = target
+    @offset = offset
+    @rotation_radians = rotation_radians
+    @zoom = zoom
+
+enchanting Camera2D
+  world_to_screen = (world_position: Vector2) -> Vector2
+    relative_x = world_position.x - @target.x
+    relative_y = world_position.y - @target.y
+    cosine = math::cos(@rotation_radians)
+    sine = math::sin(@rotation_radians)
+    rotated_x = relative_x * cosine + relative_y * sine
+    rotated_y = -relative_x * sine + relative_y * cosine
+    Vector2(@offset.x + rotated_x * @zoom, @offset.y + rotated_y * @zoom)
+
+  screen_to_world = (screen_position: Vector2) -> Vector2
+    scaled_x = (screen_position.x - @offset.x) / @zoom
+    scaled_y = (screen_position.y - @offset.y) / @zoom
+    cosine = math::cos(@rotation_radians)
+    sine = math::sin(@rotation_radians)
+    rotated_x = scaled_x * cosine - scaled_y * sine
+    rotated_y = scaled_x * sine + scaled_y * cosine
+    Vector2(@target.x + rotated_x, @target.y + rotated_y)
+
+-- 3D camera with a right-handed perspective projection looking at target.
+rune Camera3D
+  position: Vector3
+  target: Vector3
+  up: Vector3
+  field_of_view_radians: double
+  near_plane: double
+  far_plane: double
+
+  constructor(position: Vector3 = Vector3(0.0, 0.0, 0.0), target: Vector3 = Vector3(0.0, 0.0, -1.0), up: Vector3 = Vector3(0.0, 1.0, 0.0), field_of_view_radians: double = 1.0471975511965976, near_plane: double = 0.1, far_plane: double = 1000.0)
+    @position = position
+    @target = target
+    @up = up
+    @field_of_view_radians = field_of_view_radians
+    @near_plane = near_plane
+    @far_plane = far_plane
+
+enchanting Camera3D
+  view_matrix = -> Matrix4
+    forward = @target.subtracted(@position).normalized()
+    right = forward.cross(@up).normalized()
+    true_up = right.cross(forward)
+    row_zero = right.x
+    column_zero_y = true_up.x
+    negative_forward_x = -forward.x
+    row_zero_y = right.y
+    column_zero_z = true_up.y
+    negative_forward_y = -forward.y
+    row_zero_z = right.z
+    column_one_z = true_up.z
+    negative_forward_z = -forward.z
+    translation_x = -right.dot(@position)
+    translation_y = -true_up.dot(@position)
+    translation_z = forward.dot(@position)
+    Matrix4([row_zero, column_zero_y, negative_forward_x, 0.0, row_zero_y, column_zero_z, negative_forward_y, 0.0, row_zero_z, column_one_z, negative_forward_z, 0.0, translation_x, translation_y, translation_z, 1.0])
+
+  projection_matrix = (aspect_ratio: double) -> Matrix4
+    if aspect_ratio <= 0.0
+      return Matrix4()
+    focal = 1.0 / math::tan(@field_of_view_radians / 2.0)
+    depth_scale = (@far_plane + @near_plane) / (@near_plane - @far_plane)
+    depth_translation = (2.0 * @far_plane * @near_plane) / (@near_plane - @far_plane)
+    Matrix4([focal / aspect_ratio, 0.0, 0.0, 0.0, 0.0, focal, 0.0, 0.0, 0.0, 0.0, depth_scale, -1.0, 0.0, 0.0, depth_translation, 0.0])
+
+  view_projection_matrix = (aspect_ratio: double) -> Matrix4
+    projection = @projection_matrix(aspect_ratio)
+    view = @view_matrix()
+    projection.multiplied(view)
+
+-- Matrix factories for callers that build transforms directly.
+
+matrix4_translation = (x: double, y: double, z: double) -> Matrix4
+  Matrix4([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0])
+
+matrix4_scale = (x: double, y: double, z: double) -> Matrix4
+  Matrix4([x, 0.0, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 0.0, z, 0.0, 0.0, 0.0, 0.0, 1.0])
+
+matrix4_rotation_x = (angle_radians: double) -> Matrix4
+  cosine = math::cos(angle_radians)
+  sine = math::sin(angle_radians)
+  Matrix4([1.0, 0.0, 0.0, 0.0, 0.0, cosine, sine, 0.0, 0.0, -sine, cosine, 0.0, 0.0, 0.0, 0.0, 1.0])
+
+matrix4_rotation_y = (angle_radians: double) -> Matrix4
+  cosine = math::cos(angle_radians)
+  sine = math::sin(angle_radians)
+  Matrix4([cosine, 0.0, -sine, 0.0, 0.0, 1.0, 0.0, 0.0, sine, 0.0, cosine, 0.0, 0.0, 0.0, 0.0, 1.0])
+
+matrix4_rotation_z = (angle_radians: double) -> Matrix4
+  cosine = math::cos(angle_radians)
+  sine = math::sin(angle_radians)
+  Matrix4([cosine, sine, 0.0, 0.0, -sine, cosine, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+
+matrix4_perspective = (field_of_view_radians: double, aspect_ratio: double, near_plane: double, far_plane: double) -> Matrix4
+  if aspect_ratio <= 0.0 or near_plane <= 0.0 or far_plane <= near_plane
+    return Matrix4()
+  focal = 1.0 / math::tan(field_of_view_radians / 2.0)
+  depth_scale = (far_plane + near_plane) / (near_plane - far_plane)
+  depth_translation = (2.0 * far_plane * near_plane) / (near_plane - far_plane)
+  Matrix4([focal / aspect_ratio, 0.0, 0.0, 0.0, 0.0, focal, 0.0, 0.0, 0.0, 0.0, depth_scale, -1.0, 0.0, 0.0, depth_translation, 0.0])
+
+matrix4_orthographic = (left: double, right: double, bottom: double, top: double, near_plane: double, far_plane: double) -> Matrix4
+  if right == left or top == bottom or far_plane == near_plane
+    return Matrix4()
+  width = right - left
+  height = top - bottom
+  depth = far_plane - near_plane
+  Matrix4([2.0 / width, 0.0, 0.0, 0.0, 0.0, 2.0 / height, 0.0, 0.0, 0.0, 0.0, -2.0 / depth, 0.0, -(right + left) / width, -(top + bottom) / height, -(far_plane + near_plane) / depth, 1.0])
+
+matrix4_look_at = (eye: Vector3, target: Vector3, up: Vector3) -> Matrix4
+  forward = target.subtracted(eye).normalized()
+  right = forward.cross(up).normalized()
+  true_up = right.cross(forward)
+  Matrix4([right.x, true_up.x, -forward.x, 0.0, right.y, true_up.y, -forward.y, 0.0, right.z, true_up.z, -forward.z, 0.0, -right.dot(eye), -true_up.dot(eye), forward.dot(eye), 1.0])
+
+quaternion_from_axis_angle = (axis: Vector3, angle_radians: double) -> Quaternion
+  normalized_axis = axis.normalized()
+  half_angle = angle_radians / 2.0
+  sine = math::sin(half_angle)
+  Quaternion(normalized_axis.x * sine, normalized_axis.y * sine, normalized_axis.z * sine, math::cos(half_angle)).normalized()

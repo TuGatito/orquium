@@ -34,10 +34,9 @@ added starting in F1.
 | Component pool | `storage_pool.pengu` (F1) | Insert, lookup, remove and dense traversal for sizes 1k, 10k and 100k | Minimum and mean nanoseconds per operation |
 | Entity registry | `entity_registry.pengu` (F1) | Create, destroy and slot reuse cycles | Minimum and mean nanoseconds per operation |
 | Queue and event log | `flow.pengu` (F1) | Queue push, drain, steady push/pop and event emit/publish/read | Minimum and mean nanoseconds per operation |
-| Fixed clock and input | F2 | Frame loop with 0, 1 and 4 steps; action queries | Time per frame, gated queries |
-| Asset table | F2 | Request, complete, lookup, release and stale checks | Time per event |
+| Fixed clock, input gate and assets | F2 (`benchmarks/frame_primitives.pengu`) | Clock frames, gate begin/latch/fixed-step, asset request/complete/release/acknowledge cycles | Time per frame/cycle |
 | Scene loop | F3 | Pong-scale and large scene (tens of thousands of entities) update and draw extraction | Frame time, per-system time |
-| Draw list | F2 | Append, sort and clear 1k/10k commands | Time per command |
+| Draw list | F2 (`benchmarks/frame_primitives.pengu`) | Append rectangles, stable sort 1k/5k commands | Time per command |
 | Kit overlay | F7 | Same workload through core and through kit | Relative time |
 
 Adapter benchmarks are reported in their own packages because they depend on

@@ -1,0 +1,111 @@
+-- F2 fixed clock contract: fixed steps, accumulation, alpha, clamping,
+-- pause, time scale, discard accounting and reset.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+
+nearly_equal = (left: double, right: double) -> bool
+  mut difference = left - right
+  if difference < 0.0
+    difference = -difference
+  difference < 0.000000001
+
+test_single_and_multiple_steps = -> void
+  mut clock = orquium::FixedClock()
+  test::is_true(nearly_equal(clock.fixed_step_seconds(), 1.0 / 60.0), "default step is 60 Hz")
+  test::equal(clock.maximum_steps(), 8, "default maximum steps")
+  timing = clock.begin_frame(1.0 / 60.0)
+  test::equal(timing.step_count, 1, "one step for one fixed interval")
+  test::is_true(nearly_equal(timing.interpolation_alpha, 0.0), "no alpha remainder")
+  first_step = clock.next_step()
+  test::is_some(first_step, "first planned step exists")
+  if first_step.is_some()
+    step: orquium::StepTiming = first_step.value()
+    test::equal(step.step_index, 0, "first step index")
+    test::is_true(nearly_equal(step.delta_seconds, 1.0 / 60.0), "fixed delta")
+    test::equal(step.completed_steps_before, int64_t::from(0), "completed before first")
+  test::is_none(clock.next_step(), "no extra step")
+  test::equal(clock.completed_steps(), int64_t::from(1), "completed count")
+  test::is_true(nearly_equal(clock.interpolation_alpha(), 0.0), "clock alpha remainder")
+
+test_accumulation_across_frames = -> void
+  mut clock = orquium::FixedClock()
+  half_step_timing = clock.begin_frame(1.0 / 120.0)
+  test::equal(half_step_timing.step_count, 0, "half step plans none")
+  test::is_true(nearly_equal(half_step_timing.interpolation_alpha, 0.5), "half step alpha")
+  test::is_none(clock.next_step(), "no step available yet")
+  second_timing = clock.begin_frame(1.0 / 120.0)
+  test::equal(second_timing.step_count, 1, "second half completes one step")
+  test::is_true(nearly_equal(second_timing.interpolation_alpha, 0.0), "remainder consumed")
+  test::is_some(clock.next_step(), "accumulated step available")
+  test::equal(clock.completed_steps(), int64_t::from(1), "one completed after two halves")
+
+  clock = orquium::FixedClock(0.1, 5, 1.0)
+  three_step_timing = clock.begin_frame(0.35)
+  test::equal(three_step_timing.step_count, 3, "three steps planned")
+  test::is_true(nearly_equal(three_step_timing.interpolation_alpha, 0.5), "alpha after three steps")
+  mut consumed: int = 0
+  while clock.next_step().is_some()
+    consumed = consumed + 1
+  test::equal(consumed, 3, "three steps consumed")
+  test::is_none(clock.next_step(), "no extra step after plan")
+
+test_maximum_step_budget_discards_excess = -> void
+  mut clock = orquium::FixedClock(0.1, 2, 1.0)
+  timing = clock.begin_frame(0.45)
+  test::equal(timing.step_count, 2, "only two steps planned")
+  test::is_true(nearly_equal(timing.discarded_seconds, 0.25), "excess time reported")
+  test::is_true(nearly_equal(timing.interpolation_alpha, 0.0), "no alpha after discard")
+  test::is_true(nearly_equal(clock.discarded_seconds(), 0.25), "clock records discarded time")
+  test::is_some(clock.next_step(), "first step")
+  test::is_some(clock.next_step(), "second step")
+  test::is_none(clock.next_step(), "third step not available")
+
+test_frame_delta_clamp = -> void
+  mut clock = orquium::FixedClock(0.1, 10, 0.25)
+  timing = clock.begin_frame(0.50)
+  test::equal(timing.step_count, 2, "clamped delta gives two steps")
+  test::is_true(nearly_equal(timing.frame_delta_seconds, 0.25), "effective delta is clamped")
+  test::is_true(nearly_equal(timing.interpolation_alpha, 0.5), "alpha uses clamped remainder")
+  test::is_true(nearly_equal(timing.discarded_seconds, 0.0), "clamping is not step-budget discard")
+  negative_timing = clock.begin_frame(-1.0)
+  test::equal(negative_timing.step_count, 0, "negative delta treated as zero")
+  test::is_true(nearly_equal(negative_timing.frame_delta_seconds, 0.0), "negative delta clamped to zero")
+
+test_pause_time_scale_and_reset = -> void
+  mut clock = orquium::FixedClock(0.1, 4, 1.0)
+  clock.pause()
+  paused_timing = clock.begin_frame(1.0)
+  test::equal(paused_timing.step_count, 0, "paused clock runs no steps")
+  test::is_true(paused_timing.paused, "paused flag reported")
+  test::is_none(clock.next_step(), "paused clock has no step")
+  clock.resume()
+  test::is_false(clock.is_paused(), "resume clears pause")
+  test::is_false(clock.set_time_scale(-1.0), "negative scale rejected")
+  test::is_true(clock.set_time_scale(0.5), "half scale accepted")
+  scaled_timing = clock.begin_frame(0.2)
+  test::is_true(nearly_equal(scaled_timing.frame_delta_seconds, 0.2), "reported delta is clamped host delta")
+  test::equal(scaled_timing.step_count, 1, "scaled frame runs one step")
+  test::is_true(clock.set_time_scale(0.0), "zero scale accepted as stop")
+  test::equal(clock.begin_frame(1.0).step_count, 0, "zero time scale runs no steps")
+  clock.set_time_scale(1.0)
+
+  test::is_false(clock.set_configuration(0.0, 4, 1.0), "zero fixed step rejected")
+  test::is_false(clock.set_configuration(0.1, 0, 1.0), "zero maximum steps rejected")
+  test::is_false(clock.set_configuration(0.1, 4, 0.0), "zero maximum frame delta rejected")
+  test::is_true(clock.set_configuration(0.05, 3, 0.5), "valid configuration accepted")
+
+  clock.begin_frame(0.3)
+  clock.reset()
+  test::equal(clock.completed_steps(), int64_t::from(0), "reset clears completed count")
+  test::is_true(nearly_equal(clock.discarded_seconds(), 0.0), "reset clears discarded time")
+  test::is_true(nearly_equal(clock.interpolation_alpha(), 0.0), "reset clears alpha")
+  test::is_false(clock.is_paused(), "reset clears pause")
+  test::is_true(nearly_equal(clock.fixed_step_seconds(), 0.05), "reset keeps configuration")
+
+main = -> void
+  test_single_and_multiple_steps()
+  test_accumulation_across_frames()
+  test_maximum_step_budget_discards_excess()
+  test_frame_delta_clamp()
+  test_pause_time_scale_and_reset()

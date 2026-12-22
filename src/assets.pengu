@@ -1,0 +1,481 @@
+-- Backend-neutral asset state and generational typed handles.
+--
+-- The core owns the asset table. Hosts perform I/O and resource creation, then
+-- report completion or failure through AssetTable.complete_load. Handles are
+-- opaque typed tokens with a generation; stale handles and stale completions
+-- are rejected. Release is deferred: release methods mark an asset as
+-- releasing and queue an AssetRelease for the host. The host frees the
+-- backend resource after presentation and acknowledges the release, after
+-- which the slot may be reused with a new generation.
+--
+-- Handles are opaque runes with private default construction instead of seals
+-- because PenguScript fields are default-constructed before constructor
+-- bodies and seals have no default constructor.
+
+realm orquium
+
+-- Opaque typed asset handle with private construction.
+rune TextureHandle
+  private handle_code: int64_t
+  private constructor(handle_code: int64_t = 0)
+    @handle_code = handle_code
+
+enchanting TextureHandle
+  code = -> int64_t
+    @handle_code
+
+  is_valid = -> bool
+    @handle_code > 0
+
+rune FontHandle
+  private handle_code: int64_t
+  private constructor(handle_code: int64_t = 0)
+    @handle_code = handle_code
+
+enchanting FontHandle
+  code = -> int64_t
+    @handle_code
+
+  is_valid = -> bool
+    @handle_code > 0
+
+rune MeshHandle
+  private handle_code: int64_t
+  private constructor(handle_code: int64_t = 0)
+    @handle_code = handle_code
+
+enchanting MeshHandle
+  code = -> int64_t
+    @handle_code
+
+  is_valid = -> bool
+    @handle_code > 0
+
+rune MaterialHandle
+  private handle_code: int64_t
+  private constructor(handle_code: int64_t = 0)
+    @handle_code = handle_code
+
+enchanting MaterialHandle
+  code = -> int64_t
+    @handle_code
+
+  is_valid = -> bool
+    @handle_code > 0
+
+rune ShaderHandle
+  private handle_code: int64_t
+  private constructor(handle_code: int64_t = 0)
+    @handle_code = handle_code
+
+enchanting ShaderHandle
+  code = -> int64_t
+    @handle_code
+
+  is_valid = -> bool
+    @handle_code > 0
+
+rune SoundHandle
+  private handle_code: int64_t
+  private constructor(handle_code: int64_t = 0)
+    @handle_code = handle_code
+
+enchanting SoundHandle
+  code = -> int64_t
+    @handle_code
+
+  is_valid = -> bool
+    @handle_code > 0
+
+rune MusicHandle
+  private handle_code: int64_t
+  private constructor(handle_code: int64_t = 0)
+    @handle_code = handle_code
+
+enchanting MusicHandle
+  code = -> int64_t
+    @handle_code
+
+  is_valid = -> bool
+    @handle_code > 0
+
+rune RenderTargetHandle
+  private handle_code: int64_t
+  private constructor(handle_code: int64_t = 0)
+    @handle_code = handle_code
+
+enchanting RenderTargetHandle
+  code = -> int64_t
+    @handle_code
+
+  is_valid = -> bool
+    @handle_code > 0
+
+-- Asset category descriptor. Query methods avoid requiring consumers in other
+-- realms to match a library-defined omen.
+rune AssetKind
+  private kind_code: int
+  constructor(kind_code: int = 0)
+    @kind_code = kind_code
+
+enchanting AssetKind
+  code = -> int
+    @kind_code
+
+  is_texture = -> bool
+    @kind_code == 1
+
+  is_font = -> bool
+    @kind_code == 2
+
+  is_mesh = -> bool
+    @kind_code == 3
+
+  is_material = -> bool
+    @kind_code == 4
+
+  is_shader = -> bool
+    @kind_code == 5
+
+  is_sound = -> bool
+    @kind_code == 6
+
+  is_music = -> bool
+    @kind_code == 7
+
+  is_render_target = -> bool
+    @kind_code == 8
+
+asset_kind_texture: AssetKind = AssetKind(1)
+asset_kind_font: AssetKind = AssetKind(2)
+asset_kind_mesh: AssetKind = AssetKind(3)
+asset_kind_material: AssetKind = AssetKind(4)
+asset_kind_shader: AssetKind = AssetKind(5)
+asset_kind_sound: AssetKind = AssetKind(6)
+asset_kind_music: AssetKind = AssetKind(7)
+asset_kind_render_target: AssetKind = AssetKind(8)
+
+-- Asset lifecycle state. Code 0 is invalid, 1 loading, 2 ready, 3 failed,
+-- 4 releasing and 5 released.
+rune AssetState
+  private state_code: int
+  private constructor(state_code: int = 0)
+    @state_code = state_code
+
+enchanting AssetState
+  code = -> int
+    @state_code
+
+  is_valid = -> bool
+    @state_code > 0
+
+  is_loading = -> bool
+    @state_code == 1
+
+  is_ready = -> bool
+    @state_code == 2
+
+  is_failed = -> bool
+    @state_code == 3
+
+  is_releasing = -> bool
+    @state_code == 4
+
+  is_released = -> bool
+    @state_code == 5
+
+-- Request sent to the host to load an asset.
+rune AssetRequest
+  kind: AssetKind
+  handle_code: int64_t
+  key: string
+
+  constructor(kind: AssetKind = AssetKind(), handle_code: int64_t = int64_t::from(0), key: string = "")
+    @kind = kind
+    @handle_code = handle_code
+    @key = key
+
+-- Request sent to the host to release backend resources for an asset.
+rune AssetRelease
+  kind: AssetKind
+  handle_code: int64_t
+
+  constructor(kind: AssetKind = AssetKind(), handle_code: int64_t = int64_t::from(0))
+    @kind = kind
+    @handle_code = handle_code
+
+-- Internal asset record. Not exported as public data.
+rune AssetRecord
+  private kind_code: int
+  private key: string
+  private generation_number: int64_t
+  private state_code: int
+  private error_message: string
+
+  private constructor()
+    @kind_code = 0
+    @key = ""
+    @generation_number = int64_t::from(1)
+    @state_code = 0
+    @error_message = ""
+
+-- Authoritative core table of asset records.
+--
+-- Record slots store a generation. The handle code encodes
+-- generation * 1_000_000_000 + slot + 1; generation is limited to one million
+-- per slot before retirement. A reused slot always receives a new generation,
+-- so older handles cannot address newer records.
+rune AssetTable
+  private records: vector<AssetRecord>
+  private free_slots: vector<size_t>
+  private pending_requests: vector<AssetRequest>
+  private pending_releases: vector<AssetRelease>
+
+  constructor()
+    @records = []
+    @free_slots = []
+    @pending_requests = []
+    @pending_releases = []
+
+enchanting AssetTable
+  -- Requests a texture and returns its handle, or none when the table cannot
+  -- allocate a record. Duplicate active requests for the same kind and key
+  -- return the existing handle.
+  mut request_texture = (key: string) -> TextureHandle?
+    handle_code = @request_asset(1, key)
+    if handle_code == int64_t::from(0)
+      return none
+    TextureHandle(handle_code)
+
+  mut request_font = (key: string) -> FontHandle?
+    handle_code = @request_asset(2, key)
+    if handle_code == int64_t::from(0)
+      return none
+    FontHandle(handle_code)
+
+  mut request_mesh = (key: string) -> MeshHandle?
+    handle_code = @request_asset(3, key)
+    if handle_code == int64_t::from(0)
+      return none
+    MeshHandle(handle_code)
+
+  mut request_material = (key: string) -> MaterialHandle?
+    handle_code = @request_asset(4, key)
+    if handle_code == int64_t::from(0)
+      return none
+    MaterialHandle(handle_code)
+
+  mut request_shader = (key: string) -> ShaderHandle?
+    handle_code = @request_asset(5, key)
+    if handle_code == int64_t::from(0)
+      return none
+    ShaderHandle(handle_code)
+
+  mut request_sound = (key: string) -> SoundHandle?
+    handle_code = @request_asset(6, key)
+    if handle_code == int64_t::from(0)
+      return none
+    SoundHandle(handle_code)
+
+  mut request_music = (key: string) -> MusicHandle?
+    handle_code = @request_asset(7, key)
+    if handle_code == int64_t::from(0)
+      return none
+    MusicHandle(handle_code)
+
+  mut request_render_target = (key: string) -> RenderTargetHandle?
+    handle_code = @request_asset(8, key)
+    if handle_code == int64_t::from(0)
+      return none
+    RenderTargetHandle(handle_code)
+
+  mut release_texture = (handle: TextureHandle) -> bool
+    @release_asset(1, handle.code())
+
+  mut release_font = (handle: FontHandle) -> bool
+    @release_asset(2, handle.code())
+
+  mut release_mesh = (handle: MeshHandle) -> bool
+    @release_asset(3, handle.code())
+
+  mut release_material = (handle: MaterialHandle) -> bool
+    @release_asset(4, handle.code())
+
+  mut release_shader = (handle: ShaderHandle) -> bool
+    @release_asset(5, handle.code())
+
+  mut release_sound = (handle: SoundHandle) -> bool
+    @release_asset(6, handle.code())
+
+  mut release_music = (handle: MusicHandle) -> bool
+    @release_asset(7, handle.code())
+
+  mut release_render_target = (handle: RenderTargetHandle) -> bool
+    @release_asset(8, handle.code())
+
+  -- Applies a host completion or failure for a loading asset.
+  --
+  -- Returns false and changes nothing when the kind does not match, the
+  -- handle is stale, or the record is not loading anymore.
+  mut complete_load = (kind: AssetKind, handle_code: int64_t, succeeded: bool, error_message: string) -> bool
+    slot_option = @record_slot(handle_code)
+    if slot_option.is_none()
+      return false
+    slot: size_t = slot_option.value()
+    mut record = @records[slot]
+    if record.kind_code != kind.code()
+      return false
+    if record.state_code != 1
+      return false
+    if succeeded
+      record.state_code = 2
+      record.error_message = ""
+    else
+      record.state_code = 3
+      record.error_message = error_message
+    @records[slot] = record
+    true
+
+  -- Acknowledges that the host released backend resources for a handle.
+  -- Called after the frame has been presented. Returns false for stale or
+  -- non-releasing handles.
+  mut acknowledge_release = (handle_code: int64_t) -> bool
+    slot_option = @record_slot(handle_code)
+    if slot_option.is_none()
+      return false
+    slot: size_t = slot_option.value()
+    mut record = @records[slot]
+    if record.state_code != 4
+      return false
+    record.state_code = 5
+    @records[slot] = record
+    if record.generation_number < int64_t::from(1000000)
+      @free_slots.push(slot)
+    true
+
+  -- Returns lifecycle state for a handle code, or invalid state when the code
+  -- does not match a current record generation.
+  asset_state = (handle_code: int64_t) -> AssetState
+    slot_option = @record_slot(handle_code)
+    if slot_option.is_none()
+      return AssetState(0)
+    slot: size_t = slot_option.value()
+    record = @records[slot]
+    AssetState(record.state_code)
+
+  is_loading = (handle_code: int64_t) -> bool
+    @asset_state(handle_code).is_loading()
+
+  is_ready = (handle_code: int64_t) -> bool
+    @asset_state(handle_code).is_ready()
+
+  is_failed = (handle_code: int64_t) -> bool
+    @asset_state(handle_code).is_failed()
+
+  is_releasing = (handle_code: int64_t) -> bool
+    @asset_state(handle_code).is_releasing()
+
+  is_released = (handle_code: int64_t) -> bool
+    @asset_state(handle_code).is_released()
+
+  asset_error = (handle_code: int64_t) -> string
+    slot_option = @record_slot(handle_code)
+    if slot_option.is_none()
+      return ""
+    slot: size_t = slot_option.value()
+    record = @records[slot]
+    record.error_message
+
+  asset_key = (handle_code: int64_t) -> string
+    slot_option = @record_slot(handle_code)
+    if slot_option.is_none()
+      return ""
+    slot: size_t = slot_option.value()
+    record = @records[slot]
+    record.key
+
+  pending_request_count = -> size_t
+    #@pending_requests
+
+  pending_release_count = -> size_t
+    #@pending_releases
+
+  -- Returns queued load requests and clears the queue.
+  mut take_requests = -> vector<AssetRequest>
+    requests = @pending_requests
+    @pending_requests = []
+    requests
+
+  -- Returns queued release requests and clears the queue.
+  mut take_releases = -> vector<AssetRelease>
+    releases = @pending_releases
+    @pending_releases = []
+    releases
+
+  private mut request_asset = (kind_code: int, key: string) -> int64_t
+    if kind_code < 1 or kind_code > 8 or #key == 0
+      return int64_t::from(0)
+    mut index: size_t = 0
+    while index < #@records
+      record = @records[index]
+      if record.state_code >= 1 and record.state_code <= 3 and record.kind_code == kind_code and record.key == key
+        code = record.generation_number * int64_t::from(1000000000) + int64_t::from(index) + int64_t::from(1)
+        return code
+      index = index + size_t::from(1)
+    mut slot: size_t = size_t::from(0)
+    mut generation: int64_t = int64_t::from(1)
+    if #@free_slots > 0
+      last_position = #@free_slots - size_t::from(1)
+      slot = @free_slots[last_position]
+      @free_slots.remove_at(last_position)
+      generation = @records[slot].generation_number + int64_t::from(1)
+    else
+      slot = #@records
+      record = AssetRecord()
+      @records.push(record)
+    mut record = @records[slot]
+    record.kind_code = kind_code
+    record.key = key
+    record.generation_number = generation
+    record.state_code = 1
+    record.error_message = ""
+    @records[slot] = record
+    handle_code = generation * int64_t::from(1000000000) + int64_t::from(slot) + int64_t::from(1)
+    @pending_requests.push(AssetRequest(AssetKind(kind_code), handle_code, key))
+    handle_code
+
+  private mut release_asset = (kind_code: int, handle_code: int64_t) -> bool
+    slot_option = @record_slot(handle_code)
+    if slot_option.is_none()
+      return false
+    slot: size_t = slot_option.value()
+    mut record = @records[slot]
+    if record.kind_code != kind_code
+      return false
+    if record.state_code < 1 or record.state_code > 3
+      return false
+    record.state_code = 4
+    @records[slot] = record
+    @pending_releases.push(AssetRelease(AssetKind(kind_code), handle_code))
+    true
+
+  private record_slot = (handle_code: int64_t) -> size_t?
+    if handle_code <= int64_t::from(0)
+      return none
+    zero_based = handle_code - int64_t::from(1)
+    slot_number = zero_based % int64_t::from(1000000000)
+    generation = zero_based / int64_t::from(1000000000)
+    if slot_number < int64_t::from(0)
+      return none
+    slot_value = int::try_from(slot_number)
+    if slot_value.is_none()
+      return none
+    slot = size_t::from(slot_value.value())
+    if slot >= #@records
+      return none
+    record = @records[slot]
+    if record.generation_number != generation
+      return none
+    if record.state_code == 0
+      return none
+    slot

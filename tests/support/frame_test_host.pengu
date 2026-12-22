@@ -1,0 +1,53 @@
+-- Internal F2 test support: stores scripted input snapshots and recorded
+-- FrameOutput values for headless frame-order tests. Not production API.
+
+realm orquium_test_host
+
+invoke "../../src/lib" as orquium
+
+-- Records one FrameOutput per simulated host frame.
+rune FrameRecorder
+  private recorded_frames: vector<orquium::FrameOutput>
+
+  constructor()
+    @recorded_frames = []
+
+enchanting FrameRecorder
+  mut record = (output: orquium::FrameOutput) -> void
+    @recorded_frames.push(output)
+
+  frame_count = -> size_t
+    #@recorded_frames
+
+  frame_at = (index: size_t) -> orquium::FrameOutput?
+    @recorded_frames.get(index)
+
+  mut clear = -> void
+    @recorded_frames.clear()
+
+-- Scripted input sources for deterministic host polling.
+rune ScriptedInput
+  private snapshots: vector<orquium::InputSnapshot>
+
+  constructor()
+    @snapshots = []
+
+enchanting ScriptedInput
+  mut add_snapshot = (snapshot: orquium::InputSnapshot) -> void
+    @snapshots.push(snapshot)
+
+  snapshot_count = -> size_t
+    #@snapshots
+
+  snapshot_at = (index: size_t) -> orquium::InputSnapshot?
+    @snapshots.get(index)
+
+  mut clear = -> void
+    @snapshots.clear()
+
+-- Builds a default focused snapshot with a viewport for tests.
+focused_snapshot = -> orquium::InputSnapshot
+  mut snapshot = orquium::InputSnapshot()
+  snapshot.set_viewport(1280, 720)
+  snapshot.set_focus( true)
+  snapshot

@@ -1,0 +1,122 @@
+-- Per-frame neutral output and host capability data.
+--
+-- FrameOutput collects everything a host needs to execute one frame: ordered
+-- draw commands, audio commands, asset load/release requests, host requests
+-- and lightweight diagnostics. It contains no platform types and does not
+-- perform I/O. HostCapabilities is plain data declared by the host.
+
+realm orquium
+
+-- Cursor mode payload for a host request. Reuses the neutral CursorRequest
+-- value from the UI module.
+-- (CursorRequest fields: visible, captured.)
+
+-- Internal host request payload discriminator.
+omen HostRequestPayload
+  NoopRequest
+  QuitCommand
+  CursorRequestCommand(CursorRequest)
+
+-- Tagged host request read through accessors.
+rune HostRequest
+  private payload: HostRequestPayload
+
+  private constructor(payload: HostRequestPayload = HostRequestPayload::NoopRequest)
+    @payload = payload
+
+enchanting HostRequest
+  is_quit = -> bool
+    match @payload
+      when QuitCommand
+        true
+      else
+        false
+
+  as_cursor_request = -> CursorRequest?
+    match @payload
+      when CursorRequestCommand(value)
+        value
+      else
+        none
+
+-- Capabilities and limits declared by a host adapter.
+rune HostCapabilities
+  maximum_voices: int
+  maximum_lights: int
+  maximum_texture_size: int
+  render_targets_supported: bool
+  spatial_audio_supported: bool
+  instancing_supported: bool
+
+  constructor(maximum_voices: int = 32, maximum_lights: int = 8, maximum_texture_size: int = 4096, render_targets_supported: bool = false, spatial_audio_supported: bool = false, instancing_supported: bool = false)
+    @maximum_voices = maximum_voices
+    @maximum_lights = maximum_lights
+    @maximum_texture_size = maximum_texture_size
+    @render_targets_supported = render_targets_supported
+    @spatial_audio_supported = spatial_audio_supported
+    @instancing_supported = instancing_supported
+
+-- Per-frame counters for host-visible problems. Simulation diagnostics are
+-- owned by the application; the host updates these counters while executing.
+rune FrameDiagnostics
+  skipped_draw_command_count: int
+  skipped_audio_command_count: int
+  stale_asset_event_count: int
+  ui_modal_active: bool
+
+  constructor(skipped_draw_command_count: int = 0, skipped_audio_command_count: int = 0, stale_asset_event_count: int = 0, ui_modal_active: bool = false)
+    @skipped_draw_command_count = skipped_draw_command_count
+    @skipped_audio_command_count = skipped_audio_command_count
+    @stale_asset_event_count = stale_asset_event_count
+    @ui_modal_active = ui_modal_active
+
+enchanting FrameDiagnostics
+  mut clear = -> void
+    @skipped_draw_command_count = 0
+    @skipped_audio_command_count = 0
+    @stale_asset_event_count = 0
+    @ui_modal_active = false
+
+-- Neutral output of one frame.
+rune FrameOutput
+  draw_commands: DrawList
+  audio_commands: AudioFrame
+  asset_requests: vector<AssetRequest>
+  asset_releases: vector<AssetRelease>
+  host_requests: vector<HostRequest>
+  diagnostics: FrameDiagnostics
+  capabilities: HostCapabilities
+
+  constructor()
+    @draw_commands = DrawList()
+    @audio_commands = AudioFrame()
+    @asset_requests = []
+    @asset_releases = []
+    @host_requests = []
+    @diagnostics = FrameDiagnostics()
+    @capabilities = HostCapabilities()
+
+enchanting FrameOutput
+  mut add_asset_request = (request: AssetRequest) -> void
+    @asset_requests.push(request)
+
+  mut add_asset_release = (release: AssetRelease) -> void
+    @asset_releases.push(release)
+
+  mut add_host_request = (request: HostRequest) -> void
+    @host_requests.push(request)
+
+  mut request_quit = -> void
+    @host_requests.push(HostRequest(HostRequestPayload::QuitCommand))
+
+  mut request_cursor = (request: CursorRequest) -> void
+    @host_requests.push(HostRequest(HostRequestPayload::CursorRequestCommand(request)))
+
+  -- Clears per-frame buffers while keeping declared capabilities.
+  mut clear_frame = -> void
+    @draw_commands.clear()
+    @audio_commands.clear()
+    @asset_requests.clear()
+    @asset_releases.clear()
+    @host_requests.clear()
+    @diagnostics.clear()

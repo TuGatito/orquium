@@ -1,0 +1,222 @@
+-- Backend-neutral audio frame commands.
+--
+-- AudioFrame is a per-frame ordered list of values. It describes playback,
+-- stopping, pausing, bus volume, fades, listener state and spatial sounds. It
+-- does not own a device, voices or mixing. Hosts validate handles, apply voice
+-- limits and render or drop commands.
+
+realm orquium
+
+-- Starts a non-spatial sound effect. Bus 0 is the master bus by convention.
+rune SoundPlayCommand
+  sound: SoundHandle
+  volume: double
+  pitch: double
+  pan: double
+  bus: int
+  loop: bool
+
+  constructor(sound: SoundHandle = SoundHandle(), volume: double = 1.0, pitch: double = 1.0, pan: double = 0.0, bus: int = 0, loop: bool = false)
+    @sound = sound
+    @volume = volume
+    @pitch = pitch
+    @pan = pan
+    @bus = bus
+    @loop = loop
+
+-- Starts streaming music with optional fade-in.
+rune MusicPlayCommand
+  music: MusicHandle
+  volume: double
+  fade_in_seconds: double
+  loop: bool
+
+  constructor(music: MusicHandle = MusicHandle(), volume: double = 1.0, fade_in_seconds: double = 0.0, loop: bool = true)
+    @music = music
+    @volume = volume
+    @fade_in_seconds = fade_in_seconds
+    @loop = loop
+
+-- Stops a sound effect with optional fade-out.
+rune SoundStopCommand
+  sound: SoundHandle
+  fade_out_seconds: double
+
+  constructor(sound: SoundHandle = SoundHandle(), fade_out_seconds: double = 0.0)
+    @sound = sound
+    @fade_out_seconds = fade_out_seconds
+
+-- Stops the current music stream with optional fade-out.
+rune MusicStopCommand
+  fade_out_seconds: double
+
+  constructor(fade_out_seconds: double = 0.0)
+    @fade_out_seconds = fade_out_seconds
+
+-- Pauses or resumes the current music and pausable sound playback.
+rune PauseAudioCommand
+  paused: bool
+
+  constructor(paused: bool = false)
+    @paused = paused
+
+-- Sets a bus volume with optional fade. Bus 0 is master.
+rune BusVolumeCommand
+  bus: int
+  volume: double
+  fade_seconds: double
+
+  constructor(bus: int = 0, volume: double = 1.0, fade_seconds: double = 0.0)
+    @bus = bus
+    @volume = volume
+    @fade_seconds = fade_seconds
+
+-- Spatial listener pose for 3D audio.
+rune ListenerCommand
+  position: Vector3
+  forward: Vector3
+  up: Vector3
+
+  constructor(position: Vector3 = Vector3(), forward: Vector3 = Vector3(0.0, 0.0, -1.0), up: Vector3 = Vector3(0.0, 1.0, 0.0))
+    @position = position
+    @forward = forward
+    @up = up
+
+-- Starts a sound positioned in 3D space.
+rune SpatialSoundPlayCommand
+  sound: SoundHandle
+  position: Vector3
+  volume: double
+  pitch: double
+  minimum_distance: double
+  maximum_distance: double
+  bus: int
+
+  constructor(sound: SoundHandle = SoundHandle(), position: Vector3 = Vector3(), volume: double = 1.0, pitch: double = 1.0, minimum_distance: double = 1.0, maximum_distance: double = 30.0, bus: int = 0)
+    @sound = sound
+    @position = position
+    @volume = volume
+    @pitch = pitch
+    @minimum_distance = minimum_distance
+    @maximum_distance = maximum_distance
+    @bus = bus
+
+-- Internal audio command payload discriminator.
+omen AudioPayload
+  NoopCommand
+  PlaySoundCommand(SoundPlayCommand)
+  PlayMusicCommand(MusicPlayCommand)
+  StopSoundCommand(SoundStopCommand)
+  StopMusicCommand(MusicStopCommand)
+  PauseCommand(PauseAudioCommand)
+  BusVolumeChangeCommand(BusVolumeCommand)
+  ListenerUpdateCommand(ListenerCommand)
+  PlaySpatialSoundCommand(SpatialSoundPlayCommand)
+
+-- Tagged audio command read by adapters through accessors.
+rune AudioCommand
+  private payload: AudioPayload
+
+  private constructor(payload: AudioPayload = AudioPayload::NoopCommand)
+    @payload = payload
+
+enchanting AudioCommand
+  as_play_sound = -> SoundPlayCommand?
+    match @payload
+      when PlaySoundCommand(value)
+        value
+      else
+        none
+
+  as_play_music = -> MusicPlayCommand?
+    match @payload
+      when PlayMusicCommand(value)
+        value
+      else
+        none
+
+  as_stop_sound = -> SoundStopCommand?
+    match @payload
+      when StopSoundCommand(value)
+        value
+      else
+        none
+
+  as_stop_music = -> MusicStopCommand?
+    match @payload
+      when StopMusicCommand(value)
+        value
+      else
+        none
+
+  as_pause = -> PauseAudioCommand?
+    match @payload
+      when PauseCommand(value)
+        value
+      else
+        none
+
+  as_bus_volume = -> BusVolumeCommand?
+    match @payload
+      when BusVolumeChangeCommand(value)
+        value
+      else
+        none
+
+  as_listener = -> ListenerCommand?
+    match @payload
+      when ListenerUpdateCommand(value)
+        value
+      else
+        none
+
+  as_play_spatial_sound = -> SpatialSoundPlayCommand?
+    match @payload
+      when PlaySpatialSoundCommand(value)
+        value
+      else
+        none
+
+-- Ordered collection of audio commands for one frame.
+rune AudioFrame
+  private commands: vector<AudioCommand>
+
+  constructor()
+    @commands = []
+
+enchanting AudioFrame
+  length = -> size_t
+    #@commands
+
+  is_empty = -> bool
+    #@commands == 0
+
+  command_at = (index: size_t) -> AudioCommand?
+    @commands.get(index)
+
+  mut clear = -> void
+    @commands.clear()
+
+  mut play_sound = (sound: SoundHandle, volume: double = 1.0, pitch: double = 1.0, pan: double = 0.0, bus: int = 0, loop: bool = false) -> void
+    @commands.push(AudioCommand(AudioPayload::PlaySoundCommand(SoundPlayCommand(sound, volume, pitch, pan, bus, loop))))
+
+  mut play_music = (music: MusicHandle, volume: double = 1.0, fade_in_seconds: double = 0.0, loop: bool = true) -> void
+    @commands.push(AudioCommand(AudioPayload::PlayMusicCommand(MusicPlayCommand(music, volume, fade_in_seconds, loop))))
+
+  mut stop_sound = (sound: SoundHandle, fade_out_seconds: double = 0.0) -> void
+    @commands.push(AudioCommand(AudioPayload::StopSoundCommand(SoundStopCommand(sound, fade_out_seconds))))
+
+  mut stop_music = (fade_out_seconds: double = 0.0) -> void
+    @commands.push(AudioCommand(AudioPayload::StopMusicCommand(MusicStopCommand(fade_out_seconds))))
+
+  mut set_paused = (paused: bool) -> void
+    @commands.push(AudioCommand(AudioPayload::PauseCommand(PauseAudioCommand(paused))))
+
+  mut set_bus_volume = (bus: int, volume: double, fade_seconds: double = 0.0) -> void
+    @commands.push(AudioCommand(AudioPayload::BusVolumeChangeCommand(BusVolumeCommand(bus, volume, fade_seconds))))
+
+  mut set_listener = (position: Vector3, forward: Vector3, up: Vector3 = Vector3(0.0, 1.0, 0.0)) -> void
+    @commands.push(AudioCommand(AudioPayload::ListenerUpdateCommand(ListenerCommand(position, forward, up))))
+
+  mut play_spatial_sound = (sound: SoundHandle, position: Vector3, volume: double = 1.0, pitch: double = 1.0, minimum_distance: double = 1.0, maximum_distance: double = 30.0, bus: int = 0) -> void
+    @commands.push(AudioCommand(AudioPayload::PlaySpatialSoundCommand(SpatialSoundPlayCommand(sound, position, volume, pitch, minimum_distance, maximum_distance, bus))))

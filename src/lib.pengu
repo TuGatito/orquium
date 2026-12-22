@@ -7,14 +7,23 @@
 --
 -- Importing this entry point loads and exposes the public core modules in the
 -- shared `orquium` realm: storage primitives in src/storage.pengu (EntityId,
--- EntityRegistry, Pool<T>) and flow primitives in src/flow.pengu (Queue<T>,
--- EventLog<T>). Later phases add frame, input, render, asset and UI modules to
--- the same public realm.
+-- EntityRegistry, Pool<T>), flow primitives in src/flow.pengu (Queue<T>,
+-- EventLog<T>), math values in src/math.pengu, fixed-step timing in
+-- src/time.pengu, input and UI claims in src/input.pengu and src/ui.pengu,
+-- assets, draw, audio and frame contracts in their own modules.
 
 realm orquium
 
 invoke "./storage" as storage
 invoke "./flow" as flow
+invoke "./math" as math
+invoke "./time" as time
+invoke "./ui" as ui
+invoke "./input" as input
+invoke "./assets" as assets
+invoke "./draw" as draw
+invoke "./audio" as audio
+invoke "./frame" as frame
 
 -- Returns the library version from the package manifest convention.
 identity = -> string

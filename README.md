@@ -10,10 +10,12 @@ as raylib can execute without leaking into gameplay code.
 
 ## Status
 
-F1 is implemented. The pure core provides production entity identities, a
+F2 is implemented. The pure core provides production entity identities, a
 generational registry, typed sparse-set component pools, a FIFO command queue
-and a double-buffered event log, backed by unit, adversarial and benchmark
-coverage. Frame, input, render and UI modules are added in later phases. See
+and event log, plus deterministic fixed-step timing, 2D/3D math, neutral input
+snapshots and action maps, UI input claims and gating, generational asset
+handles, ordered draw/audio command contracts and frame output. Backends, UI
+library integration and 3D execution arrive in later phases. See
 `CHANGELOG.md`.
 
 ## Principles
@@ -67,8 +69,17 @@ pengu.lock            Verified dependency lock (empty dependency set in F0/F1)
 src/lib.pengu         Public entry point (realm orquium)
 src/storage.pengu     EntityId, EntityRegistry, Pool<T>
 src/flow.pengu        Queue<T>, EventLog<T>
+src/math.pengu        Vectors, matrix, quaternion, transforms and cameras
+src/time.pengu        FixedClock, FrameTiming, StepTiming
+src/ui.pengu          UiClaims, PointerClaim, CursorRequest
+src/input.pengu       InputSnapshot, InputMap, InputGate and input codes
+src/assets.pengu      Typed handles and AssetTable
+src/draw.pengu        DrawList, DrawCommand and payloads
+src/audio.pengu       AudioFrame, AudioCommand and payloads
+src/frame.pengu       FrameOutput, HostRequest, HostCapabilities, diagnostics
 src/limits.pengu      Internal tuning constants
-tests/                F1 unit, conformance and adversarial tests
+tests/                Production unit, conformance, adversarial and integration tests
+tests/support/        Internal test-host helpers
 tests/spikes/         F0 viability programs kept as regression evidence
 docs/                 Contracts, language notes, decisions and test matrix
 benchmarks/           Benchmark programs, results and reporting rules
@@ -102,6 +113,27 @@ create_player = (mut scene_registry: orquium::EntityRegistry, mut positions: orq
 `EntityRegistry`; reading a component returns a copied optional value and
 mutations are written back through the owning pool.
 
+Frame primitives are values used by the application loop:
+
+```pengu
+mut clock = orquium::FixedClock()
+mut gate = orquium::InputGate()
+mut claims = orquium::UiClaims()
+
+gate.begin_frame(raw_input, claims, false)
+timing = clock.begin_frame(frame_delta_seconds)
+mut step_option = clock.next_step()
+while step_option.is_some()
+  step: orquium::StepTiming = step_option.value()
+  fixed_input = gate.fixed_step_input(step.step_index)
+  -- call systems with fixed_input and step.delta_seconds
+  step_option = clock.next_step()
+```
+
+`InputGate` removes input claimed by UI before gameplay sees it and latches
+edges until the first fixed step. See the frame contract and input guide for
+ordering rules.
+
 
 ## Verification
 
@@ -114,10 +146,14 @@ pengu audit
 ```
 
 Individual test programs can be run directly, for example
-`pengu run tests/storage_pool.test.pengu`. Run F1 benchmarks with
-`pengu run benchmarks/storage_pool.pengu`,
-`pengu run benchmarks/entity_registry.pengu` and
-`pengu run benchmarks/flow.pengu`.
+`pengu run tests/frame_order.test.pengu`. Benchmarks:
+
+```sh
+pengu run benchmarks/storage_pool.pengu
+pengu run benchmarks/entity_registry.pengu
+pengu run benchmarks/flow.pengu
+pengu run benchmarks/frame_primitives.pengu
+```
 
 ## Documentation
 
@@ -125,6 +161,9 @@ Individual test programs can be run directly, for example
   contracts.
 - [Frame contract](docs/FRAME_CONTRACT.md) — ordered responsibilities for input,
   fixed steps, transitions, UI and presentation.
+- [Input](docs/INPUT.md), [UI arbitration](docs/UI_ARBITRATION.md),
+  [render](docs/RENDER_CONTRACT.md), [assets](docs/ASSETS.md) and
+  [audio](docs/AUDIO.md) — neutral contract guides.
 - [Language notes](docs/LANGUAGE_NOTES.md) — verified compiler behavior and
   workarounds that shape the design.
 - [Architecture decisions](docs/ADR/README.md) — package organization and text
@@ -132,8 +171,8 @@ Individual test programs can be run directly, for example
 - [Test matrix](docs/TEST_MATRIX.md) — required coverage and verification
   commands.
 - [Benchmarks](benchmarks/README.md) — measurement rules and reporting format.
-- [Benchmark results](benchmarks/RESULTS.md) — F1 environment and recorded
-  measurements.
+- [Benchmark results](benchmarks/RESULTS.md) — F1 and F2 environment and
+  recorded measurements.
 
 ## License
 

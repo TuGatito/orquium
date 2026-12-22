@@ -391,3 +391,91 @@ A host adapter must:
 
 The headless host implements the same stages with scripted input, virtual
 time and recorded commands instead of a window or GPU.
+
+## 10. F2 API mapping and clarifications
+
+The neutral contracts in this section are implemented by the F2 modules:
+
+- **Time** — `FixedClock` holds fixed step, maximum step count, maximum frame
+  delta, accumulator and scale. `begin_frame(frame_delta_seconds) -> FrameTiming`
+  returns the planned step count and interpolation alpha for the frame.
+  `next_step() -> StepTiming?` yields steps until the plan is exhausted. Excess
+  accumulated time beyond the maximum step budget is discarded and reported in
+  `FrameTiming.discarded_seconds` and `FixedClock.discarded_seconds()`. Negative
+  deltas clamp to zero. Paused or zero-scale frames plan no steps. `reset()`
+  clears accumulator, pending steps, alpha, counters and pause state while
+  keeping configured step settings and time scale.
+- **Input** — `InputSnapshot` is the neutral polled state. `UiClaims` holds
+  pointer regions, keyboard/text capture, modal, focus identifier and cursor
+  request. `InputGate.begin_frame(raw, claims, modal_override)` performs stage 3
+  arbitration. `gameplay_input()` is the gated variable-update snapshot,
+  `ui_input()` is the raw snapshot for the UI build, and
+  `fixed_step_input(step_index)` supplies stage 4 input. Step index 0 consumes
+  latched edges, text, wheel and pointer motion; later step indexes contain
+  held state only.
+- **Assets** — `AssetTable` owns typed handles and records. Stage 2 applies host
+  completions with `complete_load(kind, handle_code, succeeded, error)` and
+  handles stale events by rejection. Requests and releases are drained with
+  `take_requests()` / `take_releases()` and placed in `FrameOutput`.
+  Stage 8 calls host release logic and then `acknowledge_release(handle_code)`
+  after presentation. `released` records remain queryable until the slot is
+  reused; reuse increments the generation and invalidates old handles.
+- **Draw** — `DrawList` stores commands with explicit layer, depth, entity key
+  and sequence. `sort_commands()` performs the stable explicit ordering.
+  `FrameOutput.draw_commands` is submitted as the frame's `DrawList`.
+  Adapters read commands with `command_at(index)` and typed `as_*` / `is_*`
+  accessors.
+- **Audio** — `AudioFrame` stores neutral audio commands; adapters iterate with
+  `length()`/`command_at()` and typed accessors.
+- **Output** — `FrameOutput` carries the draw list, audio frame, asset requests,
+  asset releases, host requests and diagnostics, plus host capability data
+  supplied by the adapter. `clear_frame()` clears per-frame data but keeps
+  declared capabilities.
+
+Clarifications discovered while implementing F2:
+
+1. **Recomputing UI input after a late transition.** If a transition is
+   applied in stage 6 after simulation, the old screen's UI snapshot and
+   claims are discarded. The new screen's UI build in stage 7 needs a fresh UI
+   snapshot from the same raw host poll, with no old claims and only
+   application-level modal policy applied. Applications can obtain it by
+   starting a fresh `InputGate` arbitration for the new screen (or by using
+   the raw snapshot for a UI-only first frame) and produce next-frame claims.
+2. **Pause is not a transition.** Pause changes the active screen marker and
+   skips fixed simulation while retaining the play scene. The clock can be
+   paused or its accumulator left untouched; the application chooses. Input
+   edges received while paused remain in the gate's latches unless a pause UI
+   claims them. Call `InputGate.reset_latches()` on resume when those edges
+   should not replay into the first resumed fixed step.
+3. **Input latching covers all gameplay edges.** Key, pointer-button and
+   gamepad-button press/release edges, text, wheel delta and pointer motion are
+   latched until the next first fixed step. Touches are current held state
+   copied with the gated snapshot; a touch pressed and released between fixed
+   steps is not replayed as a pulse.
+4. **Asset release timing.** Calling a typed release method immediately moves
+   the record to `releasing` and queues `AssetRelease`. Commands using that
+   handle are no longer ready and are skipped if their frame is executed after
+   the release request. The host must not destroy backend resources until after
+   the current frame has been presented, then calls `acknowledge_release`.
+   Completion events arriving after release are stale and rejected.
+5. **Command wrappers and accessors.** `DrawCommand`, `AudioCommand` and
+   `HostRequest` have private constructors in the core. Applications append
+   through `DrawList`, `AudioFrame` and `FrameOutput` methods. Library-defined
+   omens are not matched outside the core realm; adapters use typed accessors
+   and marker queries. User-defined screens, commands, events and intents stay
+   in the application realm where exhaustive matching is available.
+6. **Math and input conventions.** `Camera2D.offset` is the screen position of
+   the camera target; rotations and camera field of view are in radians; 3D
+   math is right-handed with column-major `Matrix4`. `InputSnapshot` has four
+   gamepad slots with eight clamped axes each. `InputMap` axis dead zones
+   rescale linearly and choose the binding with the largest raw magnitude.
+7. **Focus loss.** Loss of focus clears held input and edges in the snapshot,
+   and `InputGate` clears its latches and suppressed pointer buttons. Returning
+   focus does not restore stale held keys. Suppressed pointer buttons from a UI
+   drag are also cleared by focus loss or `reset_latches()`.
+
+The tests `tests/frame_order.test.pengu`, `tests/input_gate.test.pengu`,
+`tests/time_clock.test.pengu`, `tests/render_contract.test.pengu`,
+`tests/asset_table.test.pengu`, `tests/audio_contract.test.pengu`,
+`tests/input_actions.test.pengu`, `tests/input_snapshot.test.pengu` and
+`tests/math_geometry.test.pengu` exercise these rules with scripted input.

@@ -1,0 +1,124 @@
+-- F2 benchmark for frame primitives: fixed clock, input gate, draw list
+-- append/sort and asset lifecycle.
+
+invoke "std/time"
+invoke "std/io"
+invoke "../src/lib" as orquium
+invoke "./support/measurement" as measurement
+
+measure_clock = (operation_count: int, sample_count: size_t) -> int64_t
+  mut samples: vector<int64_t> = []
+  mut checksum: int64_t = 0
+  mut sample_index: size_t = 0
+  while sample_index < sample_count
+    mut clock = orquium::FixedClock(0.0625, 8, 1.0)
+    start: int64_t = time::monotonic_nanos()
+    mut step_total: int = 0
+    mut iteration: int = 0
+    while iteration < operation_count
+      timing = clock.begin_frame(0.0625)
+      timing.step_count
+      mut step_index: int = 0
+      mut step_option = clock.next_step()
+      while step_option.is_some()
+        step: orquium::StepTiming = step_option.value()
+        step_index = step_index + 1
+        step_option = clock.next_step()
+      step_total = step_total + timing.step_count + step_index
+      iteration = iteration + 1
+    elapsed: int64_t = time::monotonic_nanos() - start
+    samples.push(elapsed)
+    checksum = checksum + int64_t::from(step_total)
+    sample_index = sample_index + size_t::from(1)
+  measurement::report_metric("fixed_clock_frame", size_t::from(operation_count), samples)
+  checksum
+
+measure_input_gate = (operation_count: int, sample_count: size_t) -> int64_t
+  mut samples: vector<int64_t> = []
+  mut checksum: int64_t = 0
+  mut raw = orquium::InputSnapshot()
+  raw.set_key(orquium::key_w, true)
+  raw.set_pointer_position(orquium::Vector2(20.0, 20.0))
+  claims = orquium::UiClaims()
+  mut sample_index: size_t = 0
+  while sample_index < sample_count
+    mut gate = orquium::InputGate()
+    start: int64_t = time::monotonic_nanos()
+    mut seen: int = 0
+    mut iteration: int = 0
+    while iteration < operation_count
+      gate.begin_frame(raw, claims, false)
+      step = gate.fixed_step_input(0)
+      if step.is_key_down(orquium::key_w)
+        seen = seen + 1
+      iteration = iteration + 1
+    elapsed: int64_t = time::monotonic_nanos() - start
+    samples.push(elapsed)
+    checksum = checksum + int64_t::from(seen)
+    sample_index = sample_index + size_t::from(1)
+  measurement::report_metric("input_gate_frame", size_t::from(operation_count), samples)
+  checksum
+
+measure_draw_list = (operation_count: int, sample_count: size_t) -> int64_t
+  mut push_samples: vector<int64_t> = []
+  mut sort_samples: vector<int64_t> = []
+  mut checksum: int64_t = 0
+  mut sample_index: size_t = 0
+  while sample_index < sample_count
+    mut list = orquium::DrawList()
+    start: int64_t = time::monotonic_nanos()
+    mut index: int = 0
+    while index < operation_count
+      layer = index % 13
+      list.push_rectangle(orquium::Rectangle(index as double, 4.0, 12.0, 8.0), orquium::Color(1.0, 1.0, 1.0, 1.0), true, 0.0, 0.0, layer, 0.0)
+      index = index + 1
+    push_elapsed: int64_t = time::monotonic_nanos() - start
+    push_samples.push(push_elapsed)
+
+    sort_start: int64_t = time::monotonic_nanos()
+    list.sort_commands()
+    sort_elapsed: int64_t = time::monotonic_nanos() - sort_start
+    sort_samples.push(sort_elapsed)
+    checksum = checksum + int64_t::from(list.length())
+    sample_index = sample_index + size_t::from(1)
+  measurement::report_metric("draw_list_push_rectangle", size_t::from(operation_count), push_samples)
+  measurement::report_metric("draw_list_sort", size_t::from(operation_count), sort_samples)
+  checksum
+
+measure_asset_lifecycle = (operation_count: int, sample_count: size_t) -> int64_t
+  mut samples: vector<int64_t> = []
+  mut checksum: int64_t = 0
+  mut sample_index: size_t = 0
+  while sample_index < sample_count
+    mut assets = orquium::AssetTable()
+    start: int64_t = time::monotonic_nanos()
+    mut completed: int = 0
+    mut iteration: int = 0
+    while iteration < operation_count
+      texture_option = assets.request_texture("bench/texture")
+      if texture_option.is_some()
+        texture = texture_option.value()
+        take = assets.take_requests()
+        if assets.complete_load(orquium::asset_kind_texture, texture.code(), true, "")
+          completed = completed + 1
+        if assets.release_texture(texture)
+          releases = assets.take_releases()
+          if assets.acknowledge_release(texture.code())
+            completed = completed + 1
+      iteration = iteration + 1
+    elapsed: int64_t = time::monotonic_nanos() - start
+    samples.push(elapsed)
+    checksum = checksum + int64_t::from(completed)
+    sample_index = sample_index + size_t::from(1)
+  measurement::report_metric("asset_lifecycle_cycle", size_t::from(operation_count), samples)
+  checksum
+
+main = -> void
+  mut checksum: int64_t = 0
+  samples = size_t::from(5)
+  checksum = checksum + measure_clock(10000, samples)
+  checksum = checksum + measure_input_gate(2000, samples)
+  checksum = checksum + measure_draw_list(1000, samples)
+  checksum = checksum + measure_draw_list(5000, samples)
+  checksum = checksum + measure_asset_lifecycle(1000, samples)
+  io::println("frame_checksum #{checksum}")

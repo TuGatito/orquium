@@ -111,3 +111,42 @@ When a phase changes a measured path or adds a benchmark, append a dated
 section with the environment header, exact commands, table of results and
 checksum. Keep raw sample data in the captured output if further analysis is
 needed.
+
+## F2 — Frame primitives baseline
+
+**Environment**
+
+- CPU: Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz
+- OS kernel: Linux 7.3.9-300.fc45.x86_64
+- Compiler: PenguScript 0.4.0, pengu toolchain 0.1.0
+- Native C++ compiler: g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+- Samples per metric: 5, no separate warmup
+- Target: native C++
+
+Command:
+
+```sh
+pengu run benchmarks/frame_primitives.pengu
+```
+
+| Operation | Size | Minimum ns/op | Mean ns/op |
+|---|---:|---:|---:|
+| fixed clock frame (begin + consume step) | 10,000 frames | 884.321 | 887.093 |
+| input gate frame (begin + latch + fixed step) | 2,000 frames | 47,547.644 | 47,709.304 |
+| draw list push rectangle | 1,000 commands | 7,082.864 | 9,445.847 |
+| draw list stable sort | 1,000 commands | 16,772.415 | 20,650.214 |
+| draw list push rectangle | 5,000 commands | 7,594.723 | 8,003.035 |
+| draw list stable sort | 5,000 commands | 25,220.313 | 25,999.810 |
+| asset request/complete/release/acknowledge cycle | 1,000 cycles | 9,757.548 | 10,219.041 |
+
+Checksum: `150000`.
+
+The fixed clock measurement covers one planned step per frame. The input gate
+measurement includes building the gated snapshot, latching edges, and producing
+a first fixed-step snapshot each frame; it is dominated by snapshot/gamepad
+copying and is expected to be revisited if frame budgets require it. Draw list
+push includes constructing the command values; sort is measured separately and
+uses the stable merge sort over explicit ordering keys. Asset lifecycle
+includes request deduplication lookup, load completion, release queueing and
+post-presentation acknowledgement. Results are informational for this machine,
+not pass/fail thresholds.

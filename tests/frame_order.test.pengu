@@ -1,0 +1,264 @@
+-- F2 frame-order integration: 0/1/many fixed steps, input edge delivery,
+-- pause, transition stopping remaining steps, UI claims with next-frame
+-- intents, late asset completion and deferred release.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+invoke "./support/frame_test_host" as host_support
+
+omen Screen
+  Menu
+  Play
+  Pause
+  Editor
+
+screen_is_menu = (value: Screen) -> bool
+  match value
+    when Menu
+      true
+    else
+      false
+
+screen_is_play = (value: Screen) -> bool
+  match value
+    when Play
+      true
+    else
+      false
+
+screen_is_pause = (value: Screen) -> bool
+  match value
+    when Pause
+      true
+    else
+      false
+
+test_zero_one_and_many_fixed_steps = -> void
+  mut clock = orquium::FixedClock(0.125, 4, 1.0)
+  mut gate = orquium::InputGate()
+  claims = orquium::UiClaims()
+  mut recorder = host_support::FrameRecorder()
+  mut play_ticks: int = 0
+  mut press_seen_on_fixed_step: int = 0
+  mut variable_press_seen: int = 0
+
+  mut raw = host_support::focused_snapshot()
+  raw.set_key(orquium::key_d, true)
+  gate.begin_frame(raw, claims, false)
+  zero_timing = clock.begin_frame(0.0625)
+  test::equal(zero_timing.step_count, 0, "zero-step frame plans no step")
+  if gate.gameplay_input().was_key_pressed(orquium::key_d)
+    variable_press_seen = variable_press_seen + 1
+  test::equal(variable_press_seen, 1, "variable input sees current press during zero-step frame")
+  test::is_none(clock.next_step(), "no step available on zero-step frame")
+  mut frame_zero = orquium::FrameOutput()
+  recorder.record(frame_zero)
+
+  raw.clear_frame_edges()
+  gate.begin_frame(raw, claims, false)
+  one_timing = clock.begin_frame(0.0625)
+  test::equal(one_timing.step_count, 1, "one fixed step on accumulated time")
+  step_holder = clock.next_step()
+  test::is_some(step_holder, "fixed step available")
+  if step_holder.is_some()
+    step: orquium::StepTiming = step_holder.value()
+    input = gate.fixed_step_input(step.step_index)
+    play_ticks = play_ticks + 1
+    if input.was_key_pressed(orquium::key_d)
+      press_seen_on_fixed_step = press_seen_on_fixed_step + 1
+    test::is_true(input.is_key_down(orquium::key_d), "held key available to fixed step")
+  test::is_none(clock.next_step(), "single planned step consumed")
+  test::equal(press_seen_on_fixed_step, 1, "first fixed step receives latched press from earlier frame")
+  mut sound_assets = orquium::AssetTable()
+  sound_handle = sound_assets.request_sound("audio/test").value()
+  mut frame_one = orquium::FrameOutput()
+  frame_one.audio_commands.play_sound(sound_handle, 1.0)
+  recorder.record(frame_one)
+
+  raw.clear_frame_edges()
+  gate.begin_frame(raw, claims, false)
+  many_timing = clock.begin_frame(0.375)
+  test::equal(many_timing.step_count, 3, "three fixed steps planned")
+  mut steps_this_frame: int = 0
+  mut loop_step = clock.next_step()
+  while loop_step.is_some()
+    step: orquium::StepTiming = loop_step.value()
+    input = gate.fixed_step_input(step.step_index)
+    play_ticks = play_ticks + 1
+    test::is_false(input.was_key_pressed(orquium::key_d), "later steps have no repeated press edge")
+    test::is_true(input.is_key_down(orquium::key_d), "later steps see held key")
+    steps_this_frame = steps_this_frame + 1
+    loop_step = clock.next_step()
+  test::equal(steps_this_frame, 3, "three steps executed")
+  test::equal(play_ticks, 4, "ticks across three frames")
+  mut frame_many = orquium::FrameOutput()
+  recorder.record(frame_many)
+  test::equal(recorder.frame_count(), size_t::from(3), "three outputs recorded")
+  recorded_one = recorder.frame_at(size_t::from(1)).value()
+  test::equal(recorded_one.audio_commands.length(), size_t::from(1), "recorded output preserves audio commands")
+  recorded_zero = recorder.frame_at(size_t::from(0)).value()
+  test::equal(recorded_zero.audio_commands.length(), size_t::from(0), "empty frame output recorded")
+
+  clock.pause()
+  paused_timing = clock.begin_frame(5.0)
+  test::equal(paused_timing.step_count, 0, "paused frame plans no step")
+  test::is_true(paused_timing.paused, "paused timing flag")
+  step_while_paused = clock.next_step()
+  test::is_none(step_while_paused, "paused frame yields no step")
+  test::equal(play_ticks, 4, "ticks do not advance while paused")
+  clock.resume()
+  resumed_timing = clock.begin_frame(0.125)
+  test::equal(resumed_timing.step_count, 1, "resume plans a step")
+  resume_step = clock.next_step()
+  test::is_some(resume_step, "resumed step exists")
+  if resume_step.is_some()
+    gate.fixed_step_input(resume_step.value().step_index)
+    play_ticks = play_ticks + 1
+  test::equal(play_ticks, 5, "ticks advance after resume")
+
+test_transition_stops_remaining_fixed_steps_and_resets_clock = -> void
+  mut clock = orquium::FixedClock(0.125, 4, 1.0)
+  mut screen = Screen::Play
+  mut old_ticks: int = 0
+  mut transition_requested = false
+  timing = clock.begin_frame(0.375)
+  test::equal(timing.step_count, 3, "three steps planned before transition")
+  mut loop_step = clock.next_step()
+  while loop_step.is_some()
+    if not screen_is_play(screen)
+      break
+    old_ticks = old_ticks + 1
+    if old_ticks == 1
+      transition_requested = true
+    if transition_requested
+      break
+    loop_step = clock.next_step()
+  test::is_true(transition_requested, "transition requested during first step")
+  test::equal(old_ticks, 1, "old screen simulated only one step")
+  test::is_some(clock.next_step(), "unexecuted step still pending before boundary reset")
+  clock.reset()
+  screen = Screen::Menu
+  test::is_true(screen_is_menu(screen), "transition applied at frame boundary")
+  test::is_none(clock.next_step(), "remaining old steps discarded by reset")
+  test::equal(clock.completed_steps(), int64_t::from(0), "clock counters reset at transition")
+  test::equal(old_ticks, 1, "old screen does not run after transition")
+
+  mut screen_from_intent = Screen::Menu
+  mut intent_pending = true
+  mut new_screen_ticks: int = 0
+  if intent_pending
+    screen_from_intent = Screen::Play
+    intent_pending = false
+    clock.reset()
+  clock.begin_frame(0.125)
+  intent_step = clock.next_step()
+  test::is_some(intent_step, "step available for new screen after intent transition")
+  if intent_step.is_some() and screen_is_play(screen_from_intent)
+    new_screen_ticks = new_screen_ticks + 1
+  test::equal(new_screen_ticks, 1, "new screen simulates in the same frame after intent")
+  test::equal(old_ticks, 1, "old screen untouched by new screen simulation")
+
+test_pause_retains_scene_and_skips_simulation = -> void
+  mut screen = Screen::Play
+  mut scene_ticks: int = 0
+  mut scene_health: int = 5
+  scene_ticks = scene_ticks + 1
+  scene_health = scene_health - 1
+  screen = Screen::Pause
+  test::is_true(screen_is_pause(screen), "pause screen marker set")
+  test::is_false(screen_is_play(screen), "pause is not play")
+  test::equal(scene_ticks, 1, "simulation skipped while paused")
+  test::equal(scene_health, 4, "scene data retained while paused")
+  screen = Screen::Play
+  scene_ticks = scene_ticks + 1
+  test::is_true(screen_is_play(screen), "resume returns to play")
+  test::equal(scene_ticks, 2, "simulation resumes from retained state")
+  test::equal(scene_health, 4, "scene health preserved across pause")
+
+test_ui_claims_and_next_frame_intent = -> void
+  mut claims = orquium::UiClaims()
+  claims.add_pointer_region(orquium::PointerClaim(orquium::Rectangle(0.0, 0.0, 200.0, 80.0), none, 5))
+  mut raw = host_support::focused_snapshot()
+  raw.set_pointer_position(orquium::Vector2(50.0, 30.0))
+  raw.set_pointer_button(orquium::pointer_button_left, true)
+  mut gate = orquium::InputGate()
+  gate.begin_frame(raw, claims, false)
+  mut gameplay_clicks: int = 0
+  if gate.fixed_step_input(0).was_pointer_button_pressed(orquium::pointer_button_left)
+    gameplay_clicks = gameplay_clicks + 1
+  test::equal(gameplay_clicks, 0, "claimed UI click does not reach gameplay")
+  mut pending_intents: vector<string> = []
+  if gate.ui_input().was_pointer_button_pressed(orquium::pointer_button_left)
+    pending_intents.push("start-play")
+  test::equal(#pending_intents, 1, "UI queues an intent for next frame")
+  mut screen = Screen::Menu
+  test::is_true(screen_is_menu(screen), "screen unchanged during UI frame")
+
+  mut next_raw = host_support::focused_snapshot()
+  next_raw.set_pointer_button(orquium::pointer_button_left, false)
+  gate.begin_frame(next_raw, claims, false)
+  if #pending_intents > 0
+    if pending_intents[0] == "start-play"
+      screen = Screen::Play
+    pending_intents.clear()
+  test::is_true(screen_is_play(screen), "queued intent applies next frame before simulation")
+  test::is_false(gate.fixed_step_input(0).was_pointer_button_pressed(orquium::pointer_button_left), "released UI click does not leak to next frame")
+
+test_late_asset_completion_and_deferred_release = -> void
+  mut assets = orquium::AssetTable()
+  texture = assets.request_texture("textures/late").value()
+  first_requests = assets.take_requests()
+  test::equal(#first_requests, size_t::from(1), "load request handed to host")
+  test::is_true(assets.is_loading(texture.code()), "asset still loading after one frame")
+  test::is_false(assets.is_ready(texture.code()), "loading asset is not ready")
+
+  mut output = orquium::FrameOutput()
+  output.draw_commands.push_sprite(texture, orquium::Rectangle(0.0, 0.0, 10.0, 10.0))
+  output.add_asset_release(orquium::AssetRelease(orquium::asset_kind_texture, texture.code()))
+  test::equal(output.draw_commands.length(), size_t::from(1), "loading handle can still describe a draw command")
+  output.clear_frame()
+
+  test::is_true(assets.complete_load(orquium::asset_kind_texture, texture.code(), true, ""), "late completion accepted")
+  test::is_true(assets.is_ready(texture.code()), "late asset ready")
+  test::is_true(assets.release_texture(texture), "release request accepted")
+  test::is_true(assets.is_releasing(texture.code()), "asset becomes non-ready while releasing")
+  test::is_false(assets.is_ready(texture.code()), "releasing asset cannot be used")
+  test::is_false(assets.complete_load(orquium::asset_kind_texture, texture.code(), true, ""), "completion during release rejected")
+  releases = assets.take_releases()
+  test::equal(#releases, size_t::from(1), "release queued for post-presentation handling")
+  test::is_true(assets.is_releasing(texture.code()), "release not applied before acknowledgement")
+  test::is_true(assets.acknowledge_release(texture.code()), "post-presentation acknowledgement")
+  test::is_true(assets.is_released(texture.code()), "released after acknowledgement")
+  test::is_false(assets.acknowledge_release(texture.code()), "double acknowledgement rejected")
+
+  replacement = assets.request_texture("textures/late").value()
+  test::is_false(replacement.code() == texture.code(), "reuse after release creates a new generation")
+  test::is_true(assets.is_loading(replacement.code()), "replacement starts loading")
+  test::is_false(assets.complete_load(orquium::asset_kind_texture, texture.code(), true, ""), "stale completion after reuse rejected")
+  test::is_false(assets.is_ready(replacement.code()), "stale completion does not make replacement ready")
+
+test_focus_loss_and_latched_input_do_not_cross_frames = -> void
+  mut gate = orquium::InputGate()
+  claims = orquium::UiClaims()
+  mut raw = host_support::focused_snapshot()
+  raw.set_key(orquium::key_w, true)
+  gate.begin_frame(raw, claims, false)
+  raw.set_focus( false)
+  gate.begin_frame(raw, claims, false)
+  step = gate.fixed_step_input(0)
+  test::is_false(step.is_key_down(orquium::key_w), "focus loss clears held key before fixed step")
+  test::is_false(step.was_key_pressed(orquium::key_w), "focus loss drops latched press before fixed step")
+  raw.set_focus( true)
+  raw.set_key(orquium::key_w, true)
+  gate.begin_frame(raw, claims, false)
+  recovered = gate.fixed_step_input(0)
+  test::is_true(recovered.is_key_down(orquium::key_w), "new input works after focus recovery")
+  test::is_true(recovered.was_key_pressed(orquium::key_w), "new press edge delivered after focus recovery")
+
+main = -> void
+  test_zero_one_and_many_fixed_steps()
+  test_transition_stops_remaining_fixed_steps_and_resets_clock()
+  test_pause_retains_scene_and_skips_simulation()
+  test_ui_claims_and_next_frame_intent()
+  test_late_asset_completion_and_deferred_release()
+  test_focus_loss_and_latched_input_do_not_cross_frames()

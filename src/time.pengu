@@ -1,0 +1,193 @@
+-- Deterministic fixed-step clock.
+--
+-- The clock consumes frame deltas supplied by the host, accumulates time in
+-- seconds and grants a bounded number of fixed steps per frame. It never reads
+-- wall-clock time, so systems and tests control the exact timing input.
+-- Excess time beyond the configured maximum is discarded and counted instead
+-- of building an unbounded backlog.
+
+realm orquium
+
+invoke "std/double" as double_module
+invoke "std/math"
+invoke "./limits" as limits
+
+-- Timing values for one host frame.
+--
+-- step_count is the number of fixed steps the application should run for this
+-- frame. interpolation_alpha is in [0, 1) and is intended for visual
+-- interpolation between fixed states. discarded_seconds is the amount of time
+-- dropped in this frame because the maximum step budget was reached.
+rune FrameTiming
+  step_count: int
+  fixed_delta_seconds: double
+  frame_delta_seconds: double
+  interpolation_alpha: double
+  discarded_seconds: double
+  paused: bool
+
+  constructor(step_count: int = 0, fixed_delta_seconds: double = 0.0, frame_delta_seconds: double = 0.0, interpolation_alpha: double = 0.0, discarded_seconds: double = 0.0, paused: bool = false)
+    @step_count = step_count
+    @fixed_delta_seconds = fixed_delta_seconds
+    @frame_delta_seconds = frame_delta_seconds
+    @interpolation_alpha = interpolation_alpha
+    @discarded_seconds = discarded_seconds
+    @paused = paused
+
+-- Timing values for one fixed step returned by FixedClock.next_step.
+rune StepTiming
+  step_index: int
+  delta_seconds: double
+  completed_steps_before: int64_t
+
+  constructor(step_index: int = 0, delta_seconds: double = 0.0, completed_steps_before: int64_t = 0)
+    @step_index = step_index
+    @delta_seconds = delta_seconds
+    @completed_steps_before = completed_steps_before
+
+-- Accumulates time and emits a bounded number of fixed steps per frame.
+rune FixedClock
+  private fixed_step_interval: double
+  private maximum_step_count: int
+  private maximum_frame_delta: double
+  private accumulator_seconds: double
+  private current_alpha: double
+  private frame_step_index: int
+  private remaining_frame_steps: int
+  private completed_step_count: int64_t
+  private discarded_total_seconds: double
+  private paused: bool
+  private scale: double
+
+  constructor(fixed_step_seconds: double = limits::default_fixed_step_seconds, maximum_steps: int = limits::default_maximum_fixed_steps, maximum_frame_delta_seconds: double = limits::default_maximum_frame_delta_seconds)
+    @fixed_step_interval = fixed_step_seconds
+    @maximum_step_count = maximum_steps
+    @maximum_frame_delta = maximum_frame_delta_seconds
+    if fixed_step_seconds <= 0.0 or maximum_steps < 1 or maximum_frame_delta_seconds <= 0.0
+      @fixed_step_interval = limits::default_fixed_step_seconds
+      @maximum_step_count = limits::default_maximum_fixed_steps
+      @maximum_frame_delta = limits::default_maximum_frame_delta_seconds
+    @accumulator_seconds = 0.0
+    @current_alpha = 0.0
+    @frame_step_index = 0
+    @remaining_frame_steps = 0
+    @completed_step_count = int64_t::from(0)
+    @discarded_total_seconds = 0.0
+    @paused = false
+    @scale = 1.0
+
+enchanting FixedClock
+  fixed_step_seconds = -> double
+    @fixed_step_interval
+
+  maximum_steps = -> int
+    @maximum_step_count
+
+  maximum_frame_delta_seconds = -> double
+    @maximum_frame_delta
+
+  interpolation_alpha = -> double
+    @current_alpha
+
+  completed_steps = -> int64_t
+    @completed_step_count
+
+  discarded_seconds = -> double
+    @discarded_total_seconds
+
+  is_paused = -> bool
+    @paused
+
+  time_scale = -> double
+    @scale
+
+  -- Changes fixed-step configuration. Rejects non-positive steps, fewer than
+  -- one maximum step or non-positive frame delta. Pending steps are discarded.
+  mut set_configuration = (fixed_step_seconds: double, maximum_steps: int, maximum_frame_delta_seconds: double) -> bool
+    if fixed_step_seconds <= 0.0 or maximum_steps < 1 or maximum_frame_delta_seconds <= 0.0
+      return false
+    @fixed_step_interval = fixed_step_seconds
+    @maximum_step_count = maximum_steps
+    @maximum_frame_delta = maximum_frame_delta_seconds
+    @remaining_frame_steps = 0
+    @frame_step_index = 0
+    true
+
+  -- Pauses or resumes accumulation. Pausing does not clear accumulated time.
+  mut set_paused = (paused: bool) -> void
+    @paused = paused
+
+  mut pause = -> void
+    @paused = true
+
+  mut resume = -> void
+    @paused = false
+
+  -- Sets a non-negative time multiplier. Returns false for negative values.
+  mut set_time_scale = (scale: double) -> bool
+    if scale < 0.0
+      return false
+    @scale = scale
+    true
+
+  -- Clears accumulator, pending steps, alpha, counters and pause state while
+  -- keeping the configured step settings and time scale.
+  mut reset = -> void
+    @accumulator_seconds = 0.0
+    @current_alpha = 0.0
+    @frame_step_index = 0
+    @remaining_frame_steps = 0
+    @completed_step_count = int64_t::from(0)
+    @discarded_total_seconds = 0.0
+    @paused = false
+
+  -- Begins a frame with the supplied elapsed seconds.
+  --
+  -- Negative deltas are treated as zero. While paused, or with a zero time
+  -- scale, no steps are planned. The effective delta is clamped to
+  -- maximum_frame_delta_seconds. If more steps are available than the maximum,
+  -- only the maximum are planned and the remaining accumulated time is
+  -- discarded and counted.
+  mut begin_frame = (frame_delta_seconds: double) -> FrameTiming
+    @frame_step_index = 0
+    @remaining_frame_steps = 0
+    if @paused or @scale == 0.0
+      @current_alpha = 0.0
+      return FrameTiming(0, @fixed_step_interval, 0.0, 0.0, 0.0, @paused)
+    mut effective_delta: double = frame_delta_seconds
+    if effective_delta < 0.0
+      effective_delta = 0.0
+    mut clamped_delta = effective_delta
+    if clamped_delta > @maximum_frame_delta
+      clamped_delta = @maximum_frame_delta
+    @accumulator_seconds = @accumulator_seconds + clamped_delta * @scale
+    available: int = math::floor(@accumulator_seconds / @fixed_step_interval).to_int().value()
+    mut planned: int = available
+    if planned > @maximum_step_count
+      planned = @maximum_step_count
+    consumed_seconds = (planned as double) * @fixed_step_interval
+    @accumulator_seconds = @accumulator_seconds - consumed_seconds
+    mut excess: double = 0.0
+    if available > @maximum_step_count
+      excess = @accumulator_seconds
+      @accumulator_seconds = 0.0
+      @discarded_total_seconds = @discarded_total_seconds + excess
+    @remaining_frame_steps = planned
+    @current_alpha = @accumulator_seconds / @fixed_step_interval
+    if @current_alpha < 0.0
+      @current_alpha = 0.0
+    if @current_alpha >= 1.0
+      @current_alpha = 0.0
+    FrameTiming(planned, @fixed_step_interval, clamped_delta, @current_alpha, excess, false)
+
+  -- Returns the next planned fixed step for this frame, or none when all
+  -- planned steps have been consumed. Each returned step increments the
+  -- completed-step counter.
+  mut next_step = -> StepTiming?
+    if @remaining_frame_steps <= 0
+      return none
+    timing = StepTiming(@frame_step_index, @fixed_step_interval, @completed_step_count)
+    @frame_step_index = @frame_step_index + 1
+    @remaining_frame_steps = @remaining_frame_steps - 1
+    @completed_step_count = @completed_step_count + int64_t::from(1)
+    timing

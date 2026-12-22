@@ -1,0 +1,136 @@
+-- Neutral UI input claims.
+--
+-- UiClaims describes only what a UI layer wants to capture from the next
+-- frame's input. It contains no widgets, layout, Tesela types or backend data.
+-- UI integrations produce claims after building their layout; InputGate uses
+-- the previous frame's claims for arbitration.
+
+realm orquium
+
+-- Rectangular pointer capture region with an optional clip rectangle.
+--
+-- The region is considered claimed when a pointer position lies inside the
+-- rectangle and, when a clip is present, inside the clip as well. Layer is
+-- available for UI ordering and hit testing; input arbitration blocks the
+-- whole claimed set so overlapping panels never pass clicks to gameplay.
+rune PointerClaim
+  rectangle: Rectangle
+  clip: Rectangle?
+  layer: int
+
+  constructor(rectangle: Rectangle = Rectangle(), clip: Rectangle? = none, layer: int = 0)
+    @rectangle = rectangle
+    @clip = clip
+    @layer = layer
+
+enchanting PointerClaim
+  contains = (position: Vector2) -> bool
+    if not @rectangle.contains(position)
+      return false
+    if @clip.is_some()
+      clip_rectangle: Rectangle = @clip.value()
+      return clip_rectangle.contains(position)
+    true
+
+-- Cursor request produced by UI for the host.
+rune CursorRequest
+  visible: bool
+  captured: bool
+
+  constructor(visible: bool = true, captured: bool = false)
+    @visible = visible
+    @captured = captured
+
+-- Input claims for one frame.
+--
+-- A fresh claim set with no regions, captures, modal flag or focus allows all
+-- input to reach gameplay. Claim sets are values: the UI layer returns a new
+-- set each frame and the application passes the previous set to InputGate.
+rune UiClaims
+  private pointer_regions: vector<PointerClaim>
+  private keyboard_capture_enabled: bool
+  private text_capture_enabled: bool
+  private modal: bool
+  private focused_control_identifier: string
+  private cursor_request: CursorRequest
+
+  constructor()
+    @pointer_regions = []
+    @keyboard_capture_enabled = false
+    @text_capture_enabled = false
+    @modal = false
+    @focused_control_identifier = ""
+    @cursor_request = CursorRequest()
+
+enchanting UiClaims
+  -- Clears all claims and restores cursor request defaults.
+  mut clear = -> void
+    @pointer_regions.clear()
+    @keyboard_capture_enabled = false
+    @text_capture_enabled = false
+    @modal = false
+    @focused_control_identifier = ""
+    @cursor_request = CursorRequest()
+
+  mut add_pointer_region = (region: PointerClaim) -> void
+    @pointer_regions.push(region)
+
+  mut capture_keyboard = (captured: bool) -> void
+    @keyboard_capture_enabled = captured
+
+  mut capture_text = (captured: bool) -> void
+    @text_capture_enabled = captured
+
+  mut set_modal = (modal: bool) -> void
+    @modal = modal
+
+  mut set_focused_control = (control_id: string) -> void
+    @focused_control_identifier = control_id
+
+  mut clear_focus = -> void
+    @focused_control_identifier = ""
+    @keyboard_capture_enabled = false
+    @text_capture_enabled = false
+
+  mut set_cursor_request = (request: CursorRequest) -> void
+    @cursor_request = request
+
+  pointer_region_count = -> size_t
+    #@pointer_regions
+
+  pointer_region_at = (index: size_t) -> PointerClaim?
+    @pointer_regions.get(index)
+
+  -- Returns true when the pointer position is inside any claimed region.
+  pointer_claimed = (position: Vector2) -> bool
+    mut index: size_t = 0
+    while index < #@pointer_regions
+      region = @pointer_regions[index]
+      if region.contains(position)
+        return true
+      index = index + size_t::from(1)
+    false
+
+  keyboard_claimed = -> bool
+    @keyboard_capture_enabled or @text_capture_enabled
+
+  text_claimed = -> bool
+    @text_capture_enabled or @keyboard_capture_enabled
+
+  keyboard_captured = -> bool
+    @keyboard_capture_enabled
+
+  text_captured = -> bool
+    @text_capture_enabled
+
+  is_modal = -> bool
+    @modal
+
+  focused_control = -> string
+    @focused_control_identifier
+
+  has_focus = -> bool
+    #@focused_control_identifier > 0
+
+  cursor_requested = -> CursorRequest
+    @cursor_request

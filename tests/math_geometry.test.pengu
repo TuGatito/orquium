@@ -1,0 +1,124 @@
+-- F2 math contract: vectors, rectangles, colors, matrices, quaternions,
+-- transforms and cameras with known reference values.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+
+nearly_equal = (left: double, right: double) -> bool
+  mut difference = left - right
+  if difference < 0.0
+    difference = -difference
+  difference < 0.000000001
+
+test_vector_operations = -> void
+  first = orquium::Vector2(3.0, 4.0)
+  second = orquium::Vector2(1.0, 2.0)
+  test::is_true(nearly_equal(first.length(), 5.0), "3-4-5 length")
+  test::is_true(nearly_equal(first.dot(second), 11.0), "dot product")
+  test::is_true(nearly_equal(first.normalized().x, 0.6), "normalized x")
+  test::is_true(nearly_equal(first.normalized().y, 0.8), "normalized y")
+  test::is_true(nearly_equal(first.distance_to(second), 8.0.sqrt()), "distance")
+  test::equal(first.added(second).x, 4.0, "addition x")
+  test::equal(first.subtracted(second).y, 2.0, "subtraction y")
+  test::equal(first.scaled(2.0).x, 6.0, "scale x")
+  test::equal(orquium::Vector2().normalized().x, 0.0, "zero vector normalizes safely")
+
+  left = orquium::Vector3(1.0, 0.0, 0.0)
+  forward = orquium::Vector3(0.0, 0.0, -1.0)
+  cross = left.cross(forward)
+  test::equal(cross.x, 0.0, "cross x")
+  test::equal(cross.y, 1.0, "cross y")
+  test::equal(cross.z, 0.0, "cross z")
+  test::is_true(nearly_equal(orquium::Vector3(1.0, 2.0, 2.0).length(), 3.0), "3D length")
+
+test_rectangle_and_color = -> void
+  area = orquium::Rectangle(10.0, 20.0, 100.0, 50.0)
+  test::is_true(area.contains(orquium::Vector2(50.0, 40.0)), "inside rectangle")
+  test::is_false(area.contains(orquium::Vector2(5.0, 40.0)), "outside rectangle")
+  test::is_true(area.intersects(orquium::Rectangle(100.0, 60.0, 20.0, 20.0)), "overlapping rectangle")
+  test::is_false(area.intersects(orquium::Rectangle(200.0, 200.0, 10.0, 10.0)), "separate rectangle")
+  test::equal(area.right(), 110.0, "rectangle right edge")
+  test::equal(area.bottom(), 70.0, "rectangle bottom edge")
+
+  color = orquium::Color(2.0, -1.0, 0.5, 1.5).clamped()
+  test::equal(color.red, 1.0, "red clamped high")
+  test::equal(color.green, 0.0, "green clamped low")
+  test::equal(color.blue, 0.5, "blue unchanged")
+  test::equal(color.alpha, 1.0, "alpha clamped")
+  test::equal(orquium::Color(0.2, 0.3, 0.4, 1.0).with_alpha(0.25).alpha, 0.25, "alpha replacement")
+
+test_matrices = -> void
+  identity = orquium::Matrix4()
+  moved = identity.transformed_point(orquium::Vector3(1.0, 2.0, 3.0))
+  test::equal(moved.x, 1.0, "identity x")
+  test::equal(moved.y, 2.0, "identity y")
+  test::equal(moved.z, 3.0, "identity z")
+
+  translation = orquium::matrix4_translation(10.0, 20.0, 30.0)
+  shifted = translation.transformed_point(orquium::Vector3(1.0, 2.0, 3.0))
+  test::equal(shifted.x, 11.0, "translation x")
+  test::equal(shifted.y, 22.0, "translation y")
+  test::equal(shifted.z, 33.0, "translation z")
+
+  scaled = orquium::matrix4_scale(2.0, 3.0, 4.0).transformed_point(orquium::Vector3(1.0, 2.0, 3.0))
+  test::equal(scaled.x, 2.0, "scale x")
+  test::equal(scaled.y, 6.0, "scale y")
+  test::equal(scaled.z, 12.0, "scale z")
+
+  quarter_turn = orquium::matrix4_rotation_z(1.5707963267948966)
+  rotated = quarter_turn.transformed_point(orquium::Vector3(1.0, 0.0, 0.0))
+  test::is_true(nearly_equal(rotated.x, 0.0), "rotation x ~ 0")
+  test::is_true(nearly_equal(rotated.y, 1.0), "rotation y ~ 1")
+
+  combined = translation.multiplied(quarter_turn)
+  point = combined.transformed_point(orquium::Vector3(0.0, 1.0, 0.0))
+  test::is_true(nearly_equal(point.x, 9.0), "combined rotation then translation x")
+  test::is_true(nearly_equal(point.y, 20.0), "combined rotation then translation y")
+  test::equal(combined.transposed().element(0, 3), combined.element(3, 0), "transpose swaps coordinates")
+
+test_quaternions_and_transforms = -> void
+  quarter_turn = orquium::quaternion_from_axis_angle(orquium::Vector3(0.0, 0.0, 1.0), 1.5707963267948966)
+  rotated = quarter_turn.rotated_vector(orquium::Vector3(1.0, 0.0, 0.0))
+  test::is_true(nearly_equal(rotated.x, 0.0), "quaternion rotation x")
+  test::is_true(nearly_equal(rotated.y, 1.0), "quaternion rotation y")
+  test::is_true(nearly_equal(quarter_turn.normalized().w, 0.7071067811865476), "quaternion normalized w")
+
+  transform_2d = orquium::Transform2D(orquium::Vector2(10.0, 5.0), 1.5707963267948966, orquium::Vector2(2.0, 2.0))
+  point_2d = transform_2d.transformed_point(orquium::Vector2(1.0, 0.0))
+  test::is_true(nearly_equal(point_2d.x, 10.0), "2D transform x")
+  test::is_true(nearly_equal(point_2d.y, 7.0), "2D transform y")
+
+  transform_3d = orquium::Transform3D(orquium::Vector3(0.0, 1.0, 0.0), orquium::Quaternion(), orquium::Vector3(2.0, 2.0, 2.0))
+  point_3d = transform_3d.transformed_point(orquium::Vector3(1.0, 2.0, 3.0))
+  test::equal(point_3d.x, 2.0, "3D transform x")
+  test::equal(point_3d.y, 5.0, "3D transform y")
+  test::equal(point_3d.z, 6.0, "3D transform z")
+
+test_cameras = -> void
+  camera_2d = orquium::Camera2D(orquium::Vector2(100.0, 100.0), orquium::Vector2(320.0, 180.0), 0.0, 2.0)
+  screen = camera_2d.world_to_screen(orquium::Vector2(110.0, 90.0))
+  test::equal(screen.x, 340.0, "camera 2D screen x")
+  test::equal(screen.y, 160.0, "camera 2D screen y")
+  restored = camera_2d.screen_to_world(screen)
+  test::is_true(nearly_equal(restored.x, 110.0), "camera 2D roundtrip x")
+  test::is_true(nearly_equal(restored.y, 90.0), "camera 2D roundtrip y")
+
+  camera_3d = orquium::Camera3D(orquium::Vector3(0.0, 0.0, 5.0), orquium::Vector3(0.0, 0.0, 0.0), orquium::Vector3(0.0, 1.0, 0.0), 1.0471975511965976, 0.1, 100.0)
+  view = camera_3d.view_matrix()
+  origin_in_view = view.transformed_point(orquium::Vector3(0.0, 0.0, 5.0))
+  test::is_true(nearly_equal(origin_in_view.x, 0.0), "camera view origin x")
+  test::is_true(nearly_equal(origin_in_view.y, 0.0), "camera view origin y")
+  test::is_true(nearly_equal(origin_in_view.z, 0.0), "camera view origin z")
+  target_in_view = view.transformed_point(orquium::Vector3(0.0, 0.0, 0.0))
+  test::is_true(nearly_equal(target_in_view.z, -5.0), "camera looks down negative z")
+  projection = camera_3d.projection_matrix(1.6)
+  test::is_true(projection.element(3, 2) < 0.0, "perspective has negative w contribution")
+  product = camera_3d.view_projection_matrix(1.6)
+  test::is_true(nearly_equal(product.element(3, 2), projection.element(3, 2)), "view projection keeps perspective w")
+
+main = -> void
+  test_vector_operations()
+  test_rectangle_and_color()
+  test_matrices()
+  test_quaternions_and_transforms()
+  test_cameras()

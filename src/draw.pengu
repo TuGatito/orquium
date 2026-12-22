@@ -1,0 +1,596 @@
+-- Backend-neutral ordered draw commands.
+--
+-- Gameplay and UI code append values to DrawList. Hosts execute commands in
+-- order and read typed payloads through accessor methods on DrawCommand.
+-- Commands contain only values and asset handles: no backend objects, raw
+-- pointers, callbacks or references.
+--
+-- Cross-realm consumers cannot match library-defined omens, so DrawCommand is
+-- a wrapper rune with a private payload omen and public typed accessors
+-- (as_sprite, as_text and so on). DrawList push methods construct commands.
+
+realm orquium
+
+-- Blend mode descriptor. Code 0 is opaque/invalid, 1 alpha, 2 additive,
+-- 3 multiply, 4 no blending.
+rune BlendMode
+  private mode_code: int
+  constructor(mode_code: int = 0)
+    @mode_code = mode_code
+
+enchanting BlendMode
+  code = -> int
+    @mode_code
+
+  is_alpha = -> bool
+    @mode_code == 1
+
+  is_additive = -> bool
+    @mode_code == 2
+
+  is_multiply = -> bool
+    @mode_code == 3
+
+  is_none = -> bool
+    @mode_code == 4
+
+blend_mode_alpha: BlendMode = BlendMode(1)
+blend_mode_additive: BlendMode = BlendMode(2)
+blend_mode_multiply: BlendMode = BlendMode(3)
+blend_mode_none: BlendMode = BlendMode(4)
+
+-- Sprite draw payload. Source rectangle none means the whole texture.
+rune SpriteDrawCommand
+  texture: TextureHandle
+  source_rectangle: Rectangle?
+  destination_rectangle: Rectangle
+  tint: Color
+
+  constructor(texture: TextureHandle = TextureHandle(), source_rectangle: Rectangle? = none, destination_rectangle: Rectangle = Rectangle(), tint: Color = Color())
+    @texture = texture
+    @source_rectangle = source_rectangle
+    @destination_rectangle = destination_rectangle
+    @tint = tint
+
+-- Rectangle shape payload. Filled rectangles use corner_radius for rounded
+-- corners; outlines use outline_thickness and corner_radius.
+rune RectangleDrawCommand
+  rectangle: Rectangle
+  color: Color
+  filled: bool
+  corner_radius: double
+  outline_thickness: double
+
+  constructor(rectangle: Rectangle = Rectangle(), color: Color = Color(), filled: bool = true, corner_radius: double = 0.0, outline_thickness: double = 1.0)
+    @rectangle = rectangle
+    @color = color
+    @filled = filled
+    @corner_radius = corner_radius
+    @outline_thickness = outline_thickness
+
+-- Circle shape payload.
+rune CircleDrawCommand
+  center: Vector2
+  radius: double
+  color: Color
+  filled: bool
+  outline_thickness: double
+
+  constructor(center: Vector2 = Vector2(), radius: double = 0.0, color: Color = Color(), filled: bool = true, outline_thickness: double = 1.0)
+    @center = center
+    @radius = radius
+    @color = color
+    @filled = filled
+    @outline_thickness = outline_thickness
+
+-- Line segment payload.
+rune LineDrawCommand
+  start: Vector2
+  end: Vector2
+  color: Color
+  thickness: double
+
+  constructor(start: Vector2 = Vector2(), end: Vector2 = Vector2(), color: Color = Color(), thickness: double = 1.0)
+    @start = start
+    @end = end
+    @color = color
+    @thickness = thickness
+
+-- Text payload. Position is the text baseline anchor chosen by the adapter
+-- contract; font handle 0 means the host default font when available.
+rune TextDrawCommand
+  font: FontHandle
+  text: string
+  position: Vector2
+  font_size: double
+  color: Color
+
+  constructor(font: FontHandle = FontHandle(), text: string = "", position: Vector2 = Vector2(), font_size: double = 16.0, color: Color = Color())
+    @font = font
+    @text = text
+    @position = position
+    @font_size = font_size
+    @color = color
+
+-- Begins a 2D view using a camera. Commands until EndView use this camera's
+-- coordinate mapping.
+rune View2DDrawCommand
+  camera: Camera2D
+
+  constructor(camera: Camera2D = Camera2D())
+    @camera = camera
+
+-- Scissor clip payload.
+rune ScissorDrawCommand
+  rectangle: Rectangle
+
+  constructor(rectangle: Rectangle = Rectangle())
+    @rectangle = rectangle
+
+-- Render target selection payload. A render target handle redirects drawing
+-- until the matching end-render-target command.
+rune RenderTargetDrawCommand
+  target: RenderTargetHandle
+
+  constructor(target: RenderTargetHandle = RenderTargetHandle())
+    @target = target
+
+-- Clears the active target with the supplied color.
+rune ClearDrawCommand
+  color: Color
+
+  constructor(color: Color = Color())
+    @color = color
+
+-- Blend mode change payload.
+rune BlendModeDrawCommand
+  mode: BlendMode
+
+  constructor(mode: BlendMode = BlendMode())
+    @mode = mode
+
+-- Begins a 3D view.
+rune View3DDrawCommand
+  camera: Camera3D
+
+  constructor(camera: Camera3D = Camera3D())
+    @camera = camera
+
+-- Draws one mesh with a material and world transform.
+rune MeshDrawCommand
+  mesh: MeshHandle
+  material: MaterialHandle
+  transform: Transform3D
+
+  constructor(mesh: MeshHandle = MeshHandle(), material: MaterialHandle = MaterialHandle(), transform: Transform3D = Transform3D())
+    @mesh = mesh
+    @material = material
+    @transform = transform
+
+-- Draws one mesh multiple times with a shared material.
+rune InstancedMeshDrawCommand
+  mesh: MeshHandle
+  material: MaterialHandle
+  transforms: vector<Transform3D>
+
+  constructor(mesh: MeshHandle = MeshHandle(), material: MaterialHandle = MaterialHandle(), transforms: vector<Transform3D> = [])
+    @mesh = mesh
+    @material = material
+    @transforms = transforms
+
+-- Directional light payload. Direction points from the light toward the scene.
+rune DirectionalLightDrawCommand
+  direction: Vector3
+  color: Color
+  intensity: double
+
+  constructor(direction: Vector3 = Vector3(0.0, -1.0, 0.0), color: Color = Color(), intensity: double = 1.0)
+    @direction = direction
+    @color = color
+    @intensity = intensity
+
+-- Point light payload.
+rune PointLightDrawCommand
+  position: Vector3
+  color: Color
+  intensity: double
+  range: double
+
+  constructor(position: Vector3 = Vector3(), color: Color = Color(), intensity: double = 1.0, range: double = 10.0)
+    @position = position
+    @color = color
+    @intensity = intensity
+    @range = range
+
+-- Spot light payload.
+rune SpotLightDrawCommand
+  position: Vector3
+  direction: Vector3
+  color: Color
+  intensity: double
+  range: double
+  inner_angle_radians: double
+  outer_angle_radians: double
+
+  constructor(position: Vector3 = Vector3(), direction: Vector3 = Vector3(0.0, 0.0, -1.0), color: Color = Color(), intensity: double = 1.0, range: double = 10.0, inner_angle_radians: double = 0.3, outer_angle_radians: double = 0.6)
+    @position = position
+    @direction = direction
+    @color = color
+    @intensity = intensity
+    @range = range
+    @inner_angle_radians = inner_angle_radians
+    @outer_angle_radians = outer_angle_radians
+
+-- Internal command payload discriminator.
+omen DrawPayload
+  SpriteCommand(SpriteDrawCommand)
+  RectangleCommand(RectangleDrawCommand)
+  CircleCommand(CircleDrawCommand)
+  LineCommand(LineDrawCommand)
+  TextCommand(TextDrawCommand)
+  View2DCommand(View2DDrawCommand)
+  EndViewCommand
+  ScissorCommand(ScissorDrawCommand)
+  ClearScissorCommand
+  RenderTargetCommand(RenderTargetDrawCommand)
+  EndRenderTargetCommand
+  ClearCommand(ClearDrawCommand)
+  BlendModeCommand(BlendModeDrawCommand)
+  View3DCommand(View3DDrawCommand)
+  MeshCommand(MeshDrawCommand)
+  InstancedMeshCommand(InstancedMeshDrawCommand)
+  DirectionalLightCommand(DirectionalLightDrawCommand)
+  PointLightCommand(PointLightDrawCommand)
+  SpotLightCommand(SpotLightDrawCommand)
+  ClearDepthCommand
+
+-- Tagged draw command. Adapters read typed payloads through as_* accessors and
+-- check no-payload markers through is_* methods.
+rune DrawCommand
+  private payload: DrawPayload
+
+  private constructor(payload: DrawPayload = DrawPayload::EndViewCommand)
+    @payload = payload
+
+enchanting DrawCommand
+  as_sprite = -> SpriteDrawCommand?
+    match @payload
+      when SpriteCommand(value)
+        value
+      else
+        none
+
+  as_rectangle = -> RectangleDrawCommand?
+    match @payload
+      when RectangleCommand(value)
+        value
+      else
+        none
+
+  as_circle = -> CircleDrawCommand?
+    match @payload
+      when CircleCommand(value)
+        value
+      else
+        none
+
+  as_line = -> LineDrawCommand?
+    match @payload
+      when LineCommand(value)
+        value
+      else
+        none
+
+  as_text = -> TextDrawCommand?
+    match @payload
+      when TextCommand(value)
+        value
+      else
+        none
+
+  as_view_2d = -> View2DDrawCommand?
+    match @payload
+      when View2DCommand(value)
+        value
+      else
+        none
+
+  as_scissor = -> ScissorDrawCommand?
+    match @payload
+      when ScissorCommand(value)
+        value
+      else
+        none
+
+  as_render_target = -> RenderTargetDrawCommand?
+    match @payload
+      when RenderTargetCommand(value)
+        value
+      else
+        none
+
+  as_clear = -> ClearDrawCommand?
+    match @payload
+      when ClearCommand(value)
+        value
+      else
+        none
+
+  as_blend_mode = -> BlendModeDrawCommand?
+    match @payload
+      when BlendModeCommand(value)
+        value
+      else
+        none
+
+  as_view_3d = -> View3DDrawCommand?
+    match @payload
+      when View3DCommand(value)
+        value
+      else
+        none
+
+  as_mesh = -> MeshDrawCommand?
+    match @payload
+      when MeshCommand(value)
+        value
+      else
+        none
+
+  as_instanced_mesh = -> InstancedMeshDrawCommand?
+    match @payload
+      when InstancedMeshCommand(value)
+        value
+      else
+        none
+
+  as_directional_light = -> DirectionalLightDrawCommand?
+    match @payload
+      when DirectionalLightCommand(value)
+        value
+      else
+        none
+
+  as_point_light = -> PointLightDrawCommand?
+    match @payload
+      when PointLightCommand(value)
+        value
+      else
+        none
+
+  as_spot_light = -> SpotLightDrawCommand?
+    match @payload
+      when SpotLightCommand(value)
+        value
+      else
+        none
+
+  is_end_view = -> bool
+    match @payload
+      when EndViewCommand
+        true
+      else
+        false
+
+  is_clear_scissor = -> bool
+    match @payload
+      when ClearScissorCommand
+        true
+      else
+        false
+
+  is_end_render_target = -> bool
+    match @payload
+      when EndRenderTargetCommand
+        true
+      else
+        false
+
+  is_clear_depth = -> bool
+    match @payload
+      when ClearDepthCommand
+        true
+      else
+        false
+
+-- One ordered draw entry with explicit ordering metadata.
+rune DrawEntry
+  command: DrawCommand
+  layer: int
+  depth: double
+  has_sort_entity: bool
+  entity_world: int
+  entity_slot: size_t
+  entity_generation: size_t
+  sequence: int64_t
+
+  constructor(command: DrawCommand = DrawCommand(), layer: int = 0, depth: double = 0.0, has_sort_entity: bool = false, entity_world: int = 0, entity_slot: size_t = size_t::from(0), entity_generation: size_t = size_t::from(0), sequence: int64_t = int64_t::from(0))
+    @command = command
+    @layer = layer
+    @depth = depth
+    @has_sort_entity = has_sort_entity
+    @entity_world = entity_world
+    @entity_slot = entity_slot
+    @entity_generation = entity_generation
+    @sequence = sequence
+
+enchanting DrawEntry
+  private comes_before = (other: DrawEntry) -> bool
+    if @layer != other.layer
+      return @layer < other.layer
+    if @depth != other.depth
+      return @depth < other.depth
+    if @has_sort_entity != other.has_sort_entity
+      return @has_sort_entity
+    if @has_sort_entity
+      if @entity_world != other.entity_world
+        return @entity_world < other.entity_world
+      if @entity_slot != other.entity_slot
+        return @entity_slot < other.entity_slot
+      if @entity_generation != other.entity_generation
+        return @entity_generation < other.entity_generation
+    @sequence < other.sequence
+
+-- Ordered collection of neutral draw commands.
+--
+-- Push methods append commands with an explicit layer, depth and optional
+-- EntityId for stable tie-breaking. Sequence preserves submission order within
+-- equal keys. sort_commands orders by layer ascending, depth ascending,
+-- entity-tagged entries before untagged entries (by world, slot, generation),
+-- then submission sequence. clear resets commands and sequence numbering.
+rune DrawList
+  private entries: vector<DrawEntry>
+  private next_sequence: int64_t
+
+  constructor()
+    @entries = []
+    @next_sequence = int64_t::from(0)
+
+enchanting DrawList
+  length = -> size_t
+    #@entries
+
+  is_empty = -> bool
+    #@entries == 0
+
+  command_at = (index: size_t) -> DrawCommand?
+    entry_option = @entries.get(index)
+    if entry_option.is_none()
+      return none
+    entry: DrawEntry = entry_option.value()
+    entry.command
+
+  layer_at = (index: size_t) -> int?
+    entry_option = @entries.get(index)
+    if entry_option.is_none()
+      return none
+    entry: DrawEntry = entry_option.value()
+    entry.layer
+
+  depth_at = (index: size_t) -> double?
+    entry_option = @entries.get(index)
+    if entry_option.is_none()
+      return none
+    entry: DrawEntry = entry_option.value()
+    entry.depth
+
+  sequence_at = (index: size_t) -> int64_t?
+    entry_option = @entries.get(index)
+    if entry_option.is_none()
+      return none
+    entry: DrawEntry = entry_option.value()
+    entry.sequence
+
+  mut clear = -> void
+    @entries.clear()
+    @next_sequence = int64_t::from(0)
+
+  -- Stable bottom-up merge sort using the explicit ordering rules.
+  mut sort_commands = -> void
+    if #@entries < size_t::from(2)
+      return
+    mut width: size_t = size_t::from(1)
+    while width < #@entries
+      mut merged: vector<DrawEntry> = []
+      mut left_start: size_t = size_t::from(0)
+      while left_start < #@entries
+        mut middle = left_start + width
+        if middle > #@entries
+          middle = #@entries
+        mut right_end = left_start + width + width
+        if right_end > #@entries
+          right_end = #@entries
+        mut left_index = left_start
+        mut right_index = middle
+        while left_index < middle and right_index < right_end
+          left_entry = @entries[left_index]
+          right_entry = @entries[right_index]
+          if right_entry.comes_before(left_entry)
+            merged.push(right_entry)
+            right_index = right_index + size_t::from(1)
+          else
+            merged.push(left_entry)
+            left_index = left_index + size_t::from(1)
+        while left_index < middle
+          merged.push(@entries[left_index])
+          left_index = left_index + size_t::from(1)
+        while right_index < right_end
+          merged.push(@entries[right_index])
+          right_index = right_index + size_t::from(1)
+        left_start = right_end
+      @entries = merged
+      width = width + width
+
+  mut push_view_2d = (camera: Camera2D, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::View2DCommand(View2DDrawCommand(camera))), layer, depth, sort_entity)
+
+  mut push_end_view = (layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::EndViewCommand), layer, depth, sort_entity)
+
+  mut push_scissor = (rectangle: Rectangle, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::ScissorCommand(ScissorDrawCommand(rectangle))), layer, depth, sort_entity)
+
+  mut push_clear_scissor = (layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::ClearScissorCommand), layer, depth, sort_entity)
+
+  mut push_render_target = (target: RenderTargetHandle, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::RenderTargetCommand(RenderTargetDrawCommand(target))), layer, depth, sort_entity)
+
+  mut push_end_render_target = (layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::EndRenderTargetCommand), layer, depth, sort_entity)
+
+  mut push_clear = (color: Color, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::ClearCommand(ClearDrawCommand(color))), layer, depth, sort_entity)
+
+  mut push_blend_mode = (mode: BlendMode, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::BlendModeCommand(BlendModeDrawCommand(mode))), layer, depth, sort_entity)
+
+  mut push_sprite = (texture: TextureHandle, destination: Rectangle, source: Rectangle? = none, tint: Color = Color(), layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::SpriteCommand(SpriteDrawCommand(texture, source, destination, tint))), layer, depth, sort_entity)
+
+  mut push_rectangle = (rectangle: Rectangle, color: Color, filled: bool = true, corner_radius: double = 0.0, outline_thickness: double = 1.0, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::RectangleCommand(RectangleDrawCommand(rectangle, color, filled, corner_radius, outline_thickness))), layer, depth, sort_entity)
+
+  mut push_circle = (center: Vector2, radius: double, color: Color, filled: bool = true, outline_thickness: double = 1.0, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::CircleCommand(CircleDrawCommand(center, radius, color, filled, outline_thickness))), layer, depth, sort_entity)
+
+  mut push_line = (start: Vector2, end: Vector2, color: Color, thickness: double = 1.0, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::LineCommand(LineDrawCommand(start, end, color, thickness))), layer, depth, sort_entity)
+
+  mut push_text = (font: FontHandle, text: string, position: Vector2, font_size: double, color: Color, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::TextCommand(TextDrawCommand(font, text, position, font_size, color))), layer, depth, sort_entity)
+
+  mut push_view_3d = (camera: Camera3D, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::View3DCommand(View3DDrawCommand(camera))), layer, depth, sort_entity)
+
+  mut push_mesh = (mesh: MeshHandle, material: MaterialHandle, transform: Transform3D, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::MeshCommand(MeshDrawCommand(mesh, material, transform))), layer, depth, sort_entity)
+
+  mut push_instanced_mesh = (mesh: MeshHandle, material: MaterialHandle, transforms: vector<Transform3D>, layer: int = 0, depth: double = 0.0, sort_entity: EntityId? = none) -> void
+    @push_command(DrawCommand(DrawPayload::InstancedMeshCommand(InstancedMeshDrawCommand(mesh, material, transforms))), layer, depth, sort_entity)
+
+  mut push_directional_light = (direction: Vector3, color: Color, intensity: double, layer: int = 0, depth: double = 0.0) -> void
+    @push_command(DrawCommand(DrawPayload::DirectionalLightCommand(DirectionalLightDrawCommand(direction, color, intensity))), layer, depth, none)
+
+  mut push_point_light = (position: Vector3, color: Color, intensity: double, range: double, layer: int = 0, depth: double = 0.0) -> void
+    @push_command(DrawCommand(DrawPayload::PointLightCommand(PointLightDrawCommand(position, color, intensity, range))), layer, depth, none)
+
+  mut push_spot_light = (position: Vector3, direction: Vector3, color: Color, intensity: double, range: double, inner_angle_radians: double, outer_angle_radians: double, layer: int = 0, depth: double = 0.0) -> void
+    @push_command(DrawCommand(DrawPayload::SpotLightCommand(SpotLightDrawCommand(position, direction, color, intensity, range, inner_angle_radians, outer_angle_radians))), layer, depth, none)
+
+  mut push_clear_depth = (layer: int = 0, depth: double = 0.0) -> void
+    @push_command(DrawCommand(DrawPayload::ClearDepthCommand), layer, depth, none)
+
+  private mut push_command = (command: DrawCommand, layer: int, depth: double, sort_entity: EntityId?) -> void
+    mut has_entity = false
+    mut entity_world: int = 0
+    mut entity_slot: size_t = size_t::from(0)
+    mut entity_generation: size_t = size_t::from(0)
+    if sort_entity.is_some()
+      entity: EntityId = sort_entity.value()
+      has_entity = true
+      entity_world = entity.world()
+      entity_slot = entity.index()
+      entity_generation = entity.generation()
+    @entries.push(DrawEntry(command, layer, depth, has_entity, entity_world, entity_slot, entity_generation, @next_sequence))
+    @next_sequence = @next_sequence + int64_t::from(1)

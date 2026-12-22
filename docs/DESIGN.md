@@ -683,7 +683,8 @@ The core owns the authoritative asset table. It stores generation-tagged typed
 handles (textures, fonts, meshes, materials, shaders, sounds and music), each
 with a stable application key, a generation, a state and an optional error.
 
-States include loading, ready, failed and released. Operations:
+States include loading, ready, failed, releasing and released. A released
+record remains queryable until its slot is reused with a new generation.
 
 - request a load by kind and stable key, receiving a handle;
 - apply host completion or failure for a handle and generation;
@@ -771,7 +772,111 @@ migration with tests.
 - No API is added only to mirror an engine concept that cannot be implemented
   safely under these rules.
 
-## 13. Deferred beyond v1
+## 13. F2 implementation surface
+
+F2 implements the neutral contracts described above in the shared `orquium`
+realm. The detailed guides are [INPUT.md](INPUT.md),
+[UI_ARBITRATION.md](UI_ARBITRATION.md),
+[RENDER_CONTRACT.md](RENDER_CONTRACT.md), [ASSETS.md](ASSETS.md) and
+[AUDIO.md](AUDIO.md); this section is the map for implementers.
+
+### 14.1 Time — `src/time.pengu`
+
+- `FixedClock` consumes host frame deltas, plans a bounded number of fixed
+  steps and exposes interpolation alpha. Defaults come from `src/limits.pengu`
+  (60 Hz fixed step, at most 8 steps per frame, 0.25 s maximum frame delta).
+- `FrameTiming` reports planned step count, fixed delta, clamped host delta,
+  alpha, discarded seconds and pause state.
+- `StepTiming` reports step index, fixed delta and completed steps before the
+  step.
+- Invalid configuration and negative time scale are rejected. Negative frame
+  deltas clamp to zero. Paused or zero-scale frames plan no steps. Excess time
+  beyond the step budget is discarded and counted; the accumulator never grows
+  without bound.
+- `reset()` clears timing state and pause flag while keeping configuration and
+  time scale. The application calls it on scene transitions.
+
+### 14.2 Math — `src/math.pengu`
+
+- Values: `Vector2`, `Vector3`, `Vector4`, `Rectangle`, `Color`, `Matrix4`,
+  `Quaternion`, `Transform2D`, `Transform3D`, `Camera2D`, `Camera3D`.
+- Factories: `matrix4_translation`, `matrix4_scale`, `matrix4_rotation_x`,
+  `matrix4_rotation_y`, `matrix4_rotation_z`, `matrix4_perspective`,
+  `matrix4_orthographic`, `matrix4_look_at` and
+  `quaternion_from_axis_angle`.
+- Conventions: logical pixel 2D coordinates, right-handed 3D, radians,
+  column-major `Matrix4` and column vectors, linear RGBA in `0..1`.
+- `Camera2D` maps target/offset/rotation/zoom in both directions. `Camera3D`
+  produces view, perspective projection and combined view-projection matrices.
+- Values are copyable data with no backend types.
+
+### 14.3 Input and UI claims — `src/input.pengu`, `src/ui.pengu`
+
+- Neutral code types `Key`, `PointerButton`, `GamepadButton`, `GamepadAxis`,
+  `ActionId` with `code()`/`equals()` and exported constants.
+- `TouchContact`, `GamepadState` (four slots, eight axes each) and
+  `InputSnapshot` with held/edge state, pointer, wheel, text, focus, viewport
+  and device pixel ratio.
+- `InputMap` binds keys, pointer buttons, gamepad buttons and gamepad axes to
+  actions. Axis dead zones are validated, rescaled linearly, signed by
+  direction and resolved by largest raw magnitude.
+- `UiClaims` and `PointerClaim` are neutral capture data only. `CursorRequest`
+  carries host cursor visibility/capture requests.
+- `InputGate` performs the stage-3 arbitration and fixed-step edge latching
+  described in the frame contract. Pointers pressed over UI are suppressed
+  until release so drags do not leak. Focus loss clears latches and held
+  buttons. `reset_latches()` handles transitions and pause boundaries.
+
+### 14.4 Assets — `src/assets.pengu`
+
+- Opaque typed handles for texture, font, mesh, material, shader, sound,
+  music and render target. Handles are default-initializable placeholders only
+  inside the core and are created by `AssetTable` requests; applications get
+  typed wrappers from request methods.
+- `AssetKind` and `AssetState` descriptors have query methods instead of
+  requiring cross-realm matching.
+- `AssetTable` deduplicates active requests by kind/key, queues requests and
+  releases, applies completions/failures, rejects stale generations, and
+  acknowledges deferred releases. Released records remain queryable until the
+  slot is reused with a new generation.
+- `AssetRequest`/`AssetRelease` are public data records read by hosts.
+
+### 14.5 Draw and audio — `src/draw.pengu`, `src/audio.pengu`
+
+- `DrawCommand` wraps a private payload omen and exposes typed `as_*`/`is_*`
+  accessors. `DrawList` owns entries, push methods, ordering metadata and a
+  stable merge sort. The 2D catalog is complete; 3D commands are declared and
+  headless-testable, with GPU execution deferred to F6.
+- `AudioCommand` follows the same wrapper/accessor pattern. `AudioFrame`
+  stores playback, stop, pause, bus volume, listener and spatial-sound
+  commands. It contains no device or mixing state.
+
+### 14.6 Frame output — `src/frame.pengu`
+
+- `HostRequest` tagged wrapper (`is_quit()`, `as_cursor_request()`).
+- `HostCapabilities` plain data (voices, lights, texture size, render target,
+  spatial audio, instancing support).
+- `FrameDiagnostics` counters for skipped draw/audio commands, stale asset
+  events and modal state.
+- `FrameOutput` holds draw commands, audio commands, asset requests/releases,
+  host requests, diagnostics and capabilities. `clear_frame()` clears
+  per-frame buffers while keeping capabilities.
+
+### 14.7 F2 test host and coverage
+
+`tests/support/frame_test_host.pengu` provides a frame recorder and scripted
+input snapshots for headless tests. F2 tests cover math reference values,
+fixed-clock accumulation and discard behavior, input snapshots and focus
+loss, action mapping and dead zones, UI claims and click-through prevention,
+edge latching across zero-step frames, asset lifetimes and stale generations,
+render command accessors and explicit ordering, audio payloads and frame-output
+clearing. Benchmarks live in `benchmarks/frame_primitives.pengu` and results in
+`benchmarks/RESULTS.md`.
+
+No backend, Tesela, widgets, static capacities, parallel scheduling or
+automatic serialization enters the core in F2.
+
+## 14. Deferred beyond v1
 
 - Compile-time capacity/allocator parameters for pools.
 - Parallel system scheduling and work stealing.

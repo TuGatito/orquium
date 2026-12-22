@@ -8,3 +8,12 @@ realm orquium_limits
 
 -- Minimum consumed prefix length before a queue compacts its backing vector.
 const queue_compaction_minimum_count: size_t = 64
+
+-- Default fixed-step interval in seconds (60 Hz).
+const default_fixed_step_seconds: double = 1.0 / 60.0
+
+-- Default maximum frame delta in seconds before clamping.
+const default_maximum_frame_delta_seconds: double = 0.25
+
+-- Default maximum fixed steps simulated in one frame.
+const default_maximum_fixed_steps: int = 8
