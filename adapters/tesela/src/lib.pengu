@@ -1,0 +1,13 @@
+-- Orquium Tesela integration entry point.
+realm orquium_tesela
+
+invoke "orquium/src/lib" as orquium
+invoke "tesela/src/lib" as tesela
+invoke "tesela/src/types" as types
+invoke "tesela/src/commands" as commands
+invoke "tesela/src/theme" as ui_theme
+invoke "./text_measurement" as text_measurement
+invoke "./input_bridge" as input_bridge
+invoke "./claims" as claims
+invoke "./render_bridge" as render_bridge
+invoke "./layer" as layer

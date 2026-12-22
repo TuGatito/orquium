@@ -1,0 +1,151 @@
+-- F5 persistent UI layer: frame build, click arbitration, intent queue timing,
+-- exactly-once action delivery, same-frame HUD state, screen reset and focus
+-- loss capture release.
+
+invoke "std/test"
+invoke "std/color"
+invoke "orquium/src/lib" as orquium
+invoke "tesela/src/lib" as tesela
+invoke "tesela/src/commands" as tesela_commands
+invoke "tesela/src/theme" as ui_theme
+invoke "tesela/src/types" as types
+invoke "tesela/src/widgets/button" as button_widget
+invoke "tesela/src/widgets/text_input" as text_input_widget
+invoke "../src/lib" as ui_bridge
+
+declare_save_screen = ( mut layer: ui_bridge::TeselaUiLayer, score: int) -> bool
+  theme: ui_theme::ThemeTokens = layer.context.theme()
+  root_style = types::LayoutStyle().with_size(types::fixed_size(400.0), types::fixed_size(300.0)).with_padding(types::uniform_padding(20.0)).with_gap(10.0).with_bg(theme.bg)
+  layer.context.open_column(root_style, "root")
+  layer.context.add_text("HUD Score: #{score}", types::LayoutStyle(), types::TextStyle("", 16.0, false, types::TextAlignment::Left, size_t::from(0), theme.text))
+  clicked = button_widget::button( mut layer.context, "save_button", "Save", types::LayoutStyle().with_size(types::fixed_size(140.0), types::fixed_size(40.0)))
+  layer.context.close_container()
+  clicked
+
+declare_text_screen = ( mut layer: ui_bridge::TeselaUiLayer, mut input_state: text_input_widget::TextInputState, focus_now: bool) -> void
+  theme: ui_theme::ThemeTokens = layer.context.theme()
+  root_style = types::LayoutStyle().with_size(types::fixed_size(400.0), types::fixed_size(300.0)).with_padding(types::uniform_padding(20.0)).with_gap(10.0).with_bg(theme.bg)
+  layer.context.open_column(root_style, "root")
+  text_input_widget::text_input( mut layer.context, "name_field", mut input_state, "Name", types::LayoutStyle().with_size(types::fixed_size(220.0), types::fixed_size(40.0)))
+  if focus_now
+    layer.context.set_focus("name_field")
+  layer.context.close_container()
+
+test_click_arbitration_intents_and_hud = -> void
+  mut layer = ui_bridge::TeselaUiLayer(types::TextMeasurer())
+  viewport = types::Dimensions(400.0, 300.0)
+  ensure_first = ui_bridge::ensure_ui_screen( mut layer, "menu")
+  test::is_true(ensure_first, "first screen setup resets layer")
+  test::is_false(ui_bridge::ensure_ui_screen( mut layer, "menu"), "same screen keeps layer state")
+
+  mut neutral = orquium::InputSnapshot()
+  ui_bridge::begin_ui_build( mut layer, viewport, neutral, 0.016)
+  declare_save_screen( mut layer, 7)
+  initial_result: ui_bridge::UiFrameResult = ui_bridge::finish_ui_build( mut layer, false)
+  test::is_true(initial_result.node_count > 0, "UI nodes were declared")
+  button_rectangle: types::Rect = layer.context.node_rect("save_button").value()
+  click_x = button_rectangle.x + button_rectangle.width * 0.5
+  click_y = button_rectangle.y + button_rectangle.height * 0.5
+
+  mut press_snapshot = orquium::InputSnapshot()
+  press_snapshot.set_pointer_position(orquium::Vector2(click_x, click_y))
+  press_snapshot.set_pointer_button(orquium::pointer_button_left, true)
+  mut gate = orquium::InputGate()
+  gate.begin_frame(press_snapshot, layer.previous_claims, false)
+  test::is_false(gate.gameplay_input().was_pointer_button_pressed(orquium::pointer_button_left), "UI press does not reach gameplay")
+  ui_bridge::begin_ui_build( mut layer, viewport, press_snapshot, 0.016)
+  press_clicked = declare_save_screen( mut layer, 7)
+  ui_bridge::finish_ui_build( mut layer, false)
+  test::is_false(press_clicked, "button activates on release, not press")
+  mut no_intents = ui_bridge::take_ui_intents( mut layer)
+  test::equal(#no_intents, size_t::from(0), "press frame queues no intent")
+
+  mut release_snapshot = orquium::InputSnapshot()
+  release_snapshot.set_pointer_position(orquium::Vector2(click_x, click_y))
+  release_snapshot.set_pointer_button(orquium::pointer_button_left, true)
+  release_snapshot.clear_frame_edges()
+  release_snapshot.set_pointer_button(orquium::pointer_button_left, false)
+  gate.begin_frame(release_snapshot, layer.previous_claims, false)
+  test::is_false(gate.gameplay_input().was_pointer_button_released(orquium::pointer_button_left), "UI release does not reach gameplay")
+  ui_bridge::begin_ui_build( mut layer, viewport, release_snapshot, 0.016)
+  release_clicked = declare_save_screen( mut layer, 7)
+  ui_bridge::finish_ui_build( mut layer, false)
+  test::is_false(release_clicked, "release frame finishes interaction before widget query")
+  mut no_release_intents = ui_bridge::take_ui_intents( mut layer)
+  test::equal(#no_release_intents, size_t::from(0), "release frame queues no intent yet")
+
+  mut post_release = orquium::InputSnapshot()
+  ui_bridge::begin_ui_build( mut layer, viewport, post_release, 0.016)
+  queued_clicked = declare_save_screen( mut layer, 7)
+  if queued_clicked
+    sequence = ui_bridge::queue_ui_intent( mut layer, "record.save", "save_button", "7")
+    test::equal(sequence, int64_t::from(0), "first intent sequence")
+  ui_bridge::finish_ui_build( mut layer, false)
+  test::is_true(queued_clicked, "widget reports click on next immediate-mode declaration")
+
+  mut drained = ui_bridge::take_ui_intents( mut layer)
+  test::equal(#drained, size_t::from(1), "one intent available at next frame start")
+  intent: ui_bridge::UiIntent = drained[0]
+  test::equal(intent.identifier, "record.save", "intent identifier")
+  test::equal(intent.source_identifier, "save_button", "intent source")
+  test::equal(intent.payload, "7", "intent payload")
+  test::equal(intent.sequence, int64_t::from(0), "intent sequence persisted")
+  mut second_drain = ui_bridge::take_ui_intents( mut layer)
+  test::equal(#second_drain, size_t::from(0), "intent is delivered exactly once")
+
+  mut idle = orquium::InputSnapshot()
+  ui_bridge::begin_ui_build( mut layer, viewport, idle, 0.016)
+  idle_clicked = declare_save_screen( mut layer, 9)
+  idle_result: ui_bridge::UiFrameResult = ui_bridge::finish_ui_build( mut layer, false)
+  test::is_false(idle_clicked, "no click on idle frame")
+  mut found_hud_text: bool = false
+  mut command_index: size_t = size_t::from(0)
+  while command_index < #idle_result.render_commands
+    text_option = idle_result.render_commands[command_index].as_text()
+    if text_option.is_some()
+      text_command: tesela_commands::DrawTextCommand = text_option.value()
+      if text_command.text == "HUD Score: 9"
+        found_hud_text = true
+    command_index = command_index + 1
+  test::is_true(found_hud_text, "HUD text reflects current frame score")
+  test::is_true(idle_result.node_count > 0, "HUD frame built nodes")
+  test::equal(idle_result.claims.focused_control(), "save_button", "clicked button retains focus until changed")
+
+test_focus_loss_releases_text_capture = -> void
+  mut layer = ui_bridge::TeselaUiLayer(types::TextMeasurer())
+  viewport = types::Dimensions(400.0, 300.0)
+  ui_bridge::ensure_ui_screen( mut layer, "form")
+  layer.capture_policy.register_text_control("name_field")
+  mut input_state = text_input_widget::TextInputState("")
+  mut focused_snapshot = orquium::InputSnapshot()
+  focused_snapshot.set_focus( true)
+  ui_bridge::begin_ui_build( mut layer, viewport, focused_snapshot, 0.016)
+  declare_text_screen( mut layer, mut input_state, true)
+  focused_result: ui_bridge::UiFrameResult = ui_bridge::finish_ui_build( mut layer, false)
+  test::is_true(focused_result.claims.text_captured(), "focused text input captures text")
+  test::equal(focused_result.claims.focused_control(), "name_field", "focused control is reported")
+
+  mut unfocused_snapshot = orquium::InputSnapshot()
+  unfocused_snapshot.set_focus( false)
+  ui_bridge::begin_ui_build( mut layer, viewport, unfocused_snapshot, 0.016)
+  declare_text_screen( mut layer, mut input_state, false)
+  unfocused_result: ui_bridge::UiFrameResult = ui_bridge::finish_ui_build( mut layer, false)
+  test::is_false(unfocused_result.claims.text_captured(), "focus loss releases text capture")
+  test::is_false(unfocused_result.claims.keyboard_captured(), "focus loss releases keyboard capture")
+  test::equal(unfocused_result.claims.focused_control(), "", "focus loss clears focused control")
+
+test_screen_reset_discards_transients = -> void
+  mut layer = ui_bridge::TeselaUiLayer(types::TextMeasurer())
+  ui_bridge::ensure_ui_screen( mut layer, "menu")
+  ui_bridge::queue_ui_intent( mut layer, "menu.start", "start_button", "")
+  changed = ui_bridge::ensure_ui_screen( mut layer, "play")
+  test::is_true(changed, "screen change resets layer")
+  mut drained = ui_bridge::take_ui_intents( mut layer)
+  test::equal(#drained, size_t::from(0), "screen reset discards old screen intents")
+  test::equal(layer.previous_claims.pointer_region_count(), size_t::from(0), "screen reset clears previous claims")
+  test::equal(layer.previous_claims.focused_control(), "", "screen reset clears focus")
+
+main = -> void
+  test_click_arbitration_intents_and_hud()
+  test_focus_loss_releases_text_capture()
+  test_screen_reset_discards_transients()

@@ -13,6 +13,36 @@ invoke "raylib/src/penguray"
 invoke "raylib/native/raylib.d" as raylib_raw
 invoke "std/result"
 
+-- Neutral font metric data extracted from a loaded raylib font. Advances are
+-- expressed in font design units matching units_per_em (the font base size).
+rune RaylibFontMetrics
+  font_identifier: string
+  units_per_em: double
+  ascent: double
+  descent: double
+  line_gap: double
+  space_advance: double
+  default_advance: double
+  advances: map<int, double>
+
+  constructor(identifier: string = "", em_units: double = 1000.0, ascent_units: double = 800.0, descent_units: double = 200.0, gap_units: double = 0.0, space_units: double = 250.0, fallback_advance: double = 500.0)
+    @font_identifier = identifier
+    @units_per_em = em_units
+    @ascent = ascent_units
+    @descent = descent_units
+    @line_gap = gap_units
+    @space_advance = space_units
+    @default_advance = fallback_advance
+    @advances = map<int, double>{}
+
+enchanting RaylibFontMetrics
+  mut set_advance = (codepoint: int, advance_units: double) -> void
+    @advances.remove(codepoint)
+    @advances.insert(codepoint, advance_units)
+
+  advance_count = -> size_t
+    #@advances
+
 -- Value result of loading one asset request.
 rune AssetLoadCompletion
   kind: orquium::AssetKind
@@ -219,3 +249,58 @@ measure_text = ( mut adapter_host: RaylibHost, window: penguray::Window, font_co
     return orquium::Vector2(0.0, 0.0)
   loaded_font: raylib_raw::Font = font_option.value()
   measure_with_font(loaded_font, text, font_size, spacing)
+
+-- Extracts glyph advances and vertical metrics from a loaded raylib font as
+-- neutral data. Font code 0 uses the host default font. Returns none when the
+-- requested loaded font is missing.
+metrics_from_raylib_font = (font: raylib_raw::Font, font_identifier: string) -> RaylibFontMetrics
+  mut base_size: int = 16
+  mut glyph_count: int = 0
+  unsafe
+    base_size = font.baseSize
+    glyph_count = font.glyphCount
+  mut unit_size = base_size as double
+  if unit_size <= 0.0
+    unit_size = 16.0
+  mut metrics = RaylibFontMetrics(font_identifier, unit_size, unit_size * 0.8, unit_size * 0.2, 0.0, unit_size * 0.25, unit_size * 0.5)
+  mut space_advance: double = 0.0
+  mut default_advance: double = 0.0
+  mut codepoint: int = 32
+  while codepoint <= 255
+    single_character = penguray::text_from_codepoint(codepoint)
+    mut advance: double = 0.0
+    unsafe
+      measured_glyph = raylib_raw::MeasureTextEx(font, single_character, float::from(unit_size), float::from(0.0))
+      advance = measured_glyph.x
+    if advance > 0.0
+      metrics.set_advance(codepoint, advance)
+      if codepoint == 32
+        space_advance = advance
+      if codepoint == 77
+        default_advance = advance
+    codepoint = codepoint + 1
+  if space_advance > 0.0
+    metrics.space_advance = space_advance
+  if default_advance > 0.0
+    metrics.default_advance = default_advance
+  mut measured_height: double = 0.0
+  unsafe
+    measured = raylib_raw::MeasureTextEx(font, "Ag", float::from(unit_size), float::from(0.0))
+    measured_height = measured.y
+  if measured_height > 0.0
+    metrics.ascent = measured_height * 0.8
+    metrics.descent = measured_height * 0.2
+  else if glyph_count > 0
+    metrics.ascent = unit_size * 0.8
+    metrics.descent = unit_size * 0.2
+  metrics
+
+extract_font_metrics = ( mut adapter_host: RaylibHost, window: penguray::Window, font_code: int64_t, font_identifier: string) -> RaylibFontMetrics?
+  if font_code == int64_t::from(0)
+    default_font = ensure_default_font( mut adapter_host, window)
+    return metrics_from_raylib_font(default_font, font_identifier)
+  font_option = adapter_host.fonts.get(font_code)
+  if font_option.is_none()
+    return none
+  loaded_font: raylib_raw::Font = font_option.value()
+  metrics_from_raylib_font(loaded_font, font_identifier)

@@ -1,0 +1,88 @@
+-- F5 Tesela render command to neutral DrawList translation: shapes, borders,
+-- lines, text, clips, opacity and image fit custom commands.
+
+invoke "std/test"
+invoke "std/color"
+invoke "orquium/src/lib" as orquium
+invoke "tesela/src/commands" as tesela_commands
+invoke "tesela/src/types" as types
+invoke "../src/lib" as ui_bridge
+invoke "./support/color_inspection" as color_inspection
+
+test_translate_render_commands = -> void
+  mut assets = orquium::AssetTable()
+  texture: orquium::TextureHandle = assets.request_texture("hero").value()
+  default_font: orquium::FontHandle = orquium::TextDrawCommand().font
+  mut bindings = ui_bridge::UiRenderBindings(default_font)
+  bindings.bind_font("body", default_font)
+  bindings.bind_texture("hero", texture, 100.0, 50.0)
+
+  clip_one = types::Rect(0.0, 0.0, 400.0, 300.0)
+  clip_two = types::Rect(100.0, 0.0, 300.0, 300.0)
+  shape_color = color::Color(0.2, 0.4, 0.6, 0.8)
+  mut source_commands: vector<tesela_commands::RenderCommand> = []
+  source_commands.push(tesela_commands::RenderCommand(tesela_commands::CommandKind::Rectangle, types::Rect(10.0, 10.0, 100.0, 40.0), shape_color, 6.0, 0.0, clip_one, 0.5, "", "", 16.0, types::Point(), "", ""))
+  source_commands.push(tesela_commands::RenderCommand(tesela_commands::CommandKind::Border, types::Rect(10.0, 10.0, 100.0, 40.0), shape_color, 6.0, 2.0, clip_one, 1.0, "", "", 16.0, types::Point(), "", ""))
+  source_commands.push(tesela_commands::RenderCommand(tesela_commands::CommandKind::Line, types::Rect(100.0, 120.0, 0.0, 0.0), shape_color, 0.0, 3.0, clip_one, 1.0, "", "", 16.0, types::Point(10.0, 20.0), "", ""))
+  source_commands.push(tesela_commands::RenderCommand(tesela_commands::CommandKind::Text, types::Rect(0.0, 0.0, 0.0, 0.0), shape_color, 0.0, 0.0, clip_one, 0.5, "Hello", "body", 18.0, types::Point(30.0, 40.0), "", ""))
+  source_commands.push(tesela_commands::RenderCommand(tesela_commands::CommandKind::Custom, types::Rect(200.0, 20.0, 100.0, 100.0), none, 0.0, 0.0, clip_one, 0.75, "", "", 16.0, types::Point(), "image", "cover|hero"))
+  source_commands.push(tesela_commands::RenderCommand(tesela_commands::CommandKind::Custom, types::Rect(0.0, 0.0, 10.0, 10.0), none, 0.0, 0.0, clip_one, 1.0, "", "", 16.0, types::Point(), "unknown-extension", "x"))
+  source_commands.push(tesela_commands::RenderCommand(tesela_commands::CommandKind::Custom, types::Rect(120.0, 60.0, 80.0, 40.0), none, 0.0, 0.0, clip_two, 1.0, "", "", 16.0, types::Point(), "image", "stretch|hero"))
+
+  mut draw_list = orquium::DrawList()
+  skipped = ui_bridge::append_tesela_commands( mut draw_list, source_commands, bindings, 100, 0.0)
+  test::equal(skipped, 1, "unknown custom command skipped")
+  test::equal(draw_list.length(), size_t::from(9), "translated command count")
+
+  scissor_one = draw_list.command_at(size_t::from(0)).value().as_scissor()
+  test::is_some(scissor_one, "initial clip emits scissor")
+  test::equal(scissor_one.value().rectangle.width, 400.0, "first clip width")
+  test::equal(draw_list.layer_at(size_t::from(0)).value(), 100, "UI layer applied to scissor")
+
+  rectangle_command = draw_list.command_at(size_t::from(1)).value().as_rectangle()
+  test::is_some(rectangle_command, "rectangle command translated")
+  rectangle_payload: orquium::RectangleDrawCommand = rectangle_command.value()
+  test::is_true(rectangle_payload.filled, "rectangle is filled")
+  test::equal(rectangle_payload.corner_radius, 6.0, "rectangle corner radius")
+  test::is_true((color_inspection::rectangle_alpha(rectangle_payload) - 0.4).abs() < 0.0001, "opacity multiplies alpha")
+
+  border_command = draw_list.command_at(size_t::from(2)).value().as_rectangle()
+  test::is_some(border_command, "border translated to outline rectangle")
+  test::is_false(border_command.value().filled, "border is outline")
+  test::equal(border_command.value().outline_thickness, 2.0, "border thickness")
+
+  line_command = draw_list.command_at(size_t::from(3)).value().as_line()
+  test::is_some(line_command, "line translated")
+  test::equal(line_command.value().start.x, 10.0, "line start x")
+  test::equal(line_command.value().end.x, 100.0, "line end x")
+  test::equal(line_command.value().thickness, 3.0, "line thickness")
+
+  text_command = draw_list.command_at(size_t::from(4)).value().as_text()
+  test::is_some(text_command, "text translated")
+  text_payload: orquium::TextDrawCommand = text_command.value()
+  test::equal(text_payload.text, "Hello", "text payload")
+  test::equal(text_payload.font.code(), default_font.code(), "bound font handle")
+  test::equal(text_payload.font_size, 18.0, "font size")
+  test::is_true((color_inspection::text_alpha(text_payload) - 0.4).abs() < 0.0001, "text opacity")
+
+  cover_sprite = draw_list.command_at(size_t::from(5)).value().as_sprite()
+  test::is_some(cover_sprite, "cover image translated to sprite")
+  test::equal(cover_sprite.value().texture.code(), texture.code(), "sprite uses bound texture")
+  test::is_some(cover_sprite.value().source_rectangle, "cover emits source crop")
+  cover_source: orquium::Rectangle = cover_sprite.value().source_rectangle.value()
+  test::is_true((cover_source.width - 50.0).abs() < 0.0001, "cover crop width")
+  test::is_true((cover_source.height - 50.0).abs() < 0.0001, "cover crop height")
+
+  scissor_two = draw_list.command_at(size_t::from(6)).value().as_scissor()
+  test::is_some(scissor_two, "clip change emits new scissor")
+  test::equal(scissor_two.value().rectangle.x, 100.0, "second clip x")
+
+  stretch_sprite = draw_list.command_at(size_t::from(7)).value().as_sprite()
+  test::is_some(stretch_sprite, "stretch image translated to sprite")
+  test::is_none(stretch_sprite.value().source_rectangle, "stretch uses full texture")
+  test::equal(stretch_sprite.value().destination_rectangle.width, 80.0, "stretch destination width")
+
+  test::is_true(draw_list.command_at(size_t::from(8)).value().is_clear_scissor(), "clip cleared at end")
+
+main = -> void
+  test_translate_render_commands()

@@ -1,0 +1,167 @@
+-- F5 UI claims extraction and adversarial arbitration: pointer region claims,
+-- clipping/modal blocking, text and keyboard captures, focus loss, expiring
+-- stale claims and UI disappearance.
+
+invoke "std/test"
+invoke "std/color"
+invoke "orquium/src/lib" as orquium
+invoke "tesela/src/lib" as tesela
+invoke "tesela/src/types" as types
+invoke "tesela/src/theme" as ui_theme
+invoke "tesela/src/widgets/button" as button_widget
+invoke "tesela/src/widgets/text_input" as text_input_widget
+invoke "tesela/src/widgets/modal" as modal_widget
+invoke "../src/lib" as ui_bridge
+
+build_button_ui = ( mut context: tesela::InterfaceContext, button_identifier: string) -> void
+  theme = context.theme()
+  root_style = types::LayoutStyle().with_size(types::fixed_size(400.0), types::fixed_size(300.0)).with_padding(types::uniform_padding(20.0)).with_gap(12.0).with_bg(theme.bg)
+  context.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput())
+  context.open_column(root_style, "root")
+  button_widget::button( mut context, button_identifier, "Save", types::LayoutStyle().with_size(types::fixed_size(140.0), types::fixed_size(40.0)))
+  context.close_container()
+  context.finish_frame()
+
+test_pointer_regions_and_capture_policy = -> void
+  mut context = tesela::InterfaceContext(types::TextMeasurer())
+  build_button_ui( mut context, "save_button")
+  mut policy = ui_bridge::TeselaCapturePolicy( false)
+  claims = ui_bridge::extract_ui_claims(context, policy, false)
+  test::is_true(claims.pointer_region_count() > size_t::from(0), "visible UI nodes produce pointer regions")
+  button_rectangle_option = context.node_rect("save_button")
+  test::is_some(button_rectangle_option, "button node has a rectangle")
+  button_rectangle: types::Rect = button_rectangle_option.value()
+  center = orquium::Vector2(button_rectangle.x + button_rectangle.width * 0.5, button_rectangle.y + button_rectangle.height * 0.5)
+  test::is_true(claims.pointer_claimed(center), "button center is claimed")
+  test::is_false(claims.pointer_claimed(orquium::Vector2(900.0, 900.0)), "outside viewport is not claimed")
+  test::is_false(claims.keyboard_claimed(), "unfocused UI does not capture keyboard by default")
+  test::is_false(claims.text_claimed(), "unfocused UI does not capture text")
+
+  mut capture_all_policy = ui_bridge::TeselaCapturePolicy( true)
+  capture_all_claims = ui_bridge::extract_ui_claims(context, capture_all_policy, false)
+  test::is_true(capture_all_claims.keyboard_claimed(), "policy can always capture keyboard")
+  test::is_false(capture_all_claims.text_captured(), "keyboard capture without text focus keeps text capture false")
+
+  context.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput())
+  current_theme = context.theme()
+  context.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fixed_size(300.0)).with_padding(types::uniform_padding(20.0)).with_bg(current_theme.bg), "root")
+  mut input_state = text_input_widget::TextInputState("")
+  text_input_widget::text_input( mut context, "name_field", mut input_state, "Name")
+  context.set_focus("name_field")
+  context.close_container()
+  context.finish_frame()
+  mut policy = ui_bridge::TeselaCapturePolicy( false)
+  policy.register_text_control("name_field")
+  focused_claims = ui_bridge::extract_ui_claims(context, policy, false)
+  test::equal(focused_claims.focused_control(), "name_field", "focused control identifier reported")
+  test::is_true(focused_claims.keyboard_claimed(), "focused widget captures keyboard")
+  test::is_true(focused_claims.text_claimed(), "registered text control captures text")
+  test::is_true(focused_claims.text_captured(), "text capture flag set")
+  mut prefix_policy = ui_bridge::TeselaCapturePolicy( false)
+  prefix_policy.register_text_prefix("name_")
+  prefix_claims = ui_bridge::extract_ui_claims(context, prefix_policy, false)
+  test::is_true(prefix_claims.text_captured(), "text control prefix matches")
+
+test_modal_blocks_world_and_keeps_raw_ui_input = -> void
+  mut context = tesela::InterfaceContext(types::TextMeasurer())
+  context.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput())
+  context.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fixed_size(300.0)), "root")
+  mut modal_open: bool = true
+  opened = modal_widget::begin_modal( mut context, "dialog", "Confirm", mut modal_open)
+  if opened
+    context.add_text("Modal body", types::LayoutStyle())
+    modal_widget::end_modal( mut context)
+  context.close_container()
+  context.finish_frame()
+  policy = ui_bridge::TeselaCapturePolicy( false)
+  claims = ui_bridge::extract_ui_claims(context, policy, false)
+  test::is_true(claims.is_modal(), "modal overlay sets modal claim")
+  test::is_true(claims.keyboard_claimed(), "modal captures keyboard")
+  mut raw = orquium::InputSnapshot()
+  raw.set_key(orquium::key_w, true)
+  raw.set_pointer_position(orquium::Vector2(200.0, 150.0))
+  raw.set_pointer_button(orquium::pointer_button_left, true)
+  raw.set_text_input("x")
+  mut gate = orquium::InputGate()
+  gate.begin_frame(raw, claims, false)
+  gameplay = gate.gameplay_input()
+  test::is_false(gameplay.is_key_down(orquium::key_w), "modal blocks gameplay keys")
+  test::is_false(gameplay.was_pointer_button_pressed(orquium::pointer_button_left), "modal blocks gameplay pointer")
+  test::equal(gameplay.text_input(), "", "modal blocks gameplay text")
+  ui_snapshot = gate.ui_input()
+  test::is_true(ui_snapshot.is_key_down(orquium::key_w), "UI still sees raw key")
+  test::equal(ui_snapshot.text_input(), "x", "UI still sees raw text")
+
+test_text_field_consumes_characters = -> void
+  mut context = tesela::InterfaceContext(types::TextMeasurer())
+  context.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput())
+  context.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fixed_size(300.0)), "root")
+  mut input_state = text_input_widget::TextInputState("")
+  text_input_widget::text_input( mut context, "name_field", mut input_state, "Name")
+  context.set_focus("name_field")
+  context.close_container()
+  context.finish_frame()
+  mut policy = ui_bridge::TeselaCapturePolicy( false)
+  policy.register_text_control("name_field")
+  claims = ui_bridge::extract_ui_claims(context, policy, false)
+  mut raw = orquium::InputSnapshot()
+  raw.set_key(orquium::key_a, true)
+  raw.set_text_input("abc")
+  mut gate = orquium::InputGate()
+  gate.begin_frame(raw, claims, false)
+  gameplay = gate.gameplay_input()
+  test::equal(gameplay.text_input(), "", "text field removes characters from gameplay")
+  test::is_false(gameplay.is_key_down(orquium::key_a), "text field removes keys from gameplay")
+  test::equal(gate.ui_input().text_input(), "abc", "UI snapshot keeps typed text")
+
+test_ui_disappears_after_one_frame = -> void
+  mut context = tesela::InterfaceContext(types::TextMeasurer())
+  build_button_ui( mut context, "save_button")
+  button_rectangle: types::Rect = context.node_rect("save_button").value()
+  click_position = orquium::Vector2(button_rectangle.x + button_rectangle.width * 0.5, button_rectangle.y + button_rectangle.height * 0.5)
+  old_claims = ui_bridge::extract_ui_claims(context, ui_bridge::TeselaCapturePolicy( false), false)
+
+  mut raw = orquium::InputSnapshot()
+  raw.set_pointer_position(click_position)
+  raw.set_pointer_button(orquium::pointer_button_left, true)
+  mut gate = orquium::InputGate()
+  gate.begin_frame(raw, old_claims, false)
+  test::is_false(gate.gameplay_input().was_pointer_button_pressed(orquium::pointer_button_left), "old claim blocks click")
+
+  mut empty_context = tesela::InterfaceContext(types::TextMeasurer())
+  empty_context.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput())
+  empty_context.finish_frame()
+  new_claims = ui_bridge::extract_ui_claims(empty_context, ui_bridge::TeselaCapturePolicy( false), false)
+  test::equal(new_claims.pointer_region_count(), size_t::from(0), "disappeared UI produces no claims")
+  raw.clear_frame_edges()
+  raw.set_pointer_button(orquium::pointer_button_left, false)
+  gate.begin_frame(raw, new_claims, false)
+  test::is_false(gate.gameplay_input().was_pointer_button_released(orquium::pointer_button_left), "release from old claimed press stays suppressed")
+  mut next_raw = orquium::InputSnapshot()
+  next_raw.set_pointer_position(click_position)
+  next_raw.set_pointer_button(orquium::pointer_button_left, true)
+  gate.begin_frame(next_raw, new_claims, false)
+  test::is_true(gate.gameplay_input().was_pointer_button_pressed(orquium::pointer_button_left), "stale claim blocks only one frame")
+
+test_focus_loss_releases_captures = -> void
+  mut context = tesela::InterfaceContext(types::TextMeasurer())
+  context.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput())
+  context.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fixed_size(300.0)), "root")
+  mut input_state = text_input_widget::TextInputState("")
+  text_input_widget::text_input( mut context, "name_field", mut input_state, "Name")
+  context.set_focus("name_field")
+  context.close_container()
+  context.finish_frame()
+  captures_before = ui_bridge::extract_ui_claims(context, ui_bridge::TeselaCapturePolicy( false), false)
+  test::is_true(captures_before.text_claimed(), "focused field initially captures text")
+  context.set_focus("")
+  captures_after = ui_bridge::extract_ui_claims(context, ui_bridge::TeselaCapturePolicy( false), false)
+  test::is_false(captures_after.text_claimed(), "cleared focus releases text capture")
+  test::is_false(captures_after.has_focus(), "focused control cleared")
+
+main = -> void
+  test_pointer_regions_and_capture_policy()
+  test_modal_blocks_world_and_keeps_raw_ui_input()
+  test_text_field_consumes_characters()
+  test_ui_disappears_after_one_frame()
+  test_focus_loss_releases_captures()

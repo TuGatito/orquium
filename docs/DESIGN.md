@@ -960,3 +960,32 @@ command contracts described here.
   maximum texture edge, render targets enabled, spatial audio disabled and
   instancing disabled. The F4 Pong example composes the pure F3 Pong scene with
   this adapter and a real window/audio device.
+
+## 17. F5 Tesela UI integration surface
+
+- `adapters/tesela/` is a separate pure `kind = "pengu"` package depending on
+  pinned `orquium` and Tesela commits. It never imports raylib and the core
+  never imports Tesela.
+- `translate_input` maps neutral snapshots to Tesela `FrameInput` including
+  pointer edges, wheel points, keyboard navigation, text, focus loss,
+  double-click timing and common gamepad navigation without wall-clock queries.
+- `extract_ui_claims` converts the finished Tesela node arena into fresh
+  `UiClaims`: clipped pointer regions for interactive/backed nodes, focus ID,
+  text/keyboard capture policy, modal detection and neutral cursor request.
+- `append_tesela_commands` translates Tesela render commands into neutral
+  `DrawList` commands with scissor clips, opacity, shapes, text, image fit and
+  skipped-custom accounting at an explicit UI layer.
+- `TeselaUiLayer` retains `InterfaceContext`, previous claims, capture policy,
+  input bridge and intent queue. `begin_ui_build`/`finish_ui_build` bracket a
+  post-simulation UI build; `take_ui_intents` drains actions at next frame
+  start; `ensure_ui_screen` resets transient state on screen changes.
+- `FontMetrics` and `FontMetricsBook` implement ADR 0002 in pure code.
+  `make_text_measurer` returns a Tesela `TextMeasurer` closure capturing the
+  book by copy; missing fonts yield empty layout unless fallback is explicitly
+  enabled. The raylib adapter extracts real loaded-font metrics as neutral
+  `RaylibFontMetrics` data.
+- The reference application in `adapters/tesela/examples/app/` maps Menu,
+  Play HUD/game simulation, Records CRUD/modal/versioned save and Settings onto
+  real raylib frames. World clicks outside HUD claims reach gameplay while HUD
+  panel clicks are blocked; HUD text is built from current post-simulation
+  state.

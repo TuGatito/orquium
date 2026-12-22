@@ -36,3 +36,11 @@ raylib_frame_delta_seconds = -> double
 -- instancing unsupported. The application can copy this into FrameOutput.
 raylib_capabilities = -> orquium::HostCapabilities
   orquium::HostCapabilities(32, 0, 16384, true, false, false)
+
+-- Current logical window width in pixels.
+raylib_window_width = (window: penguray::Window) -> int
+  window.width()
+
+-- Current logical window height in pixels.
+raylib_window_height = (window: penguray::Window) -> int
+  window.height()

@@ -551,3 +551,59 @@ opens one window and audio device and passes them into the Pong session helper
 instead of creating nested windows. `DISPLAY=:0` was available in the F4
 development environment for the real-window smoke run; headless unit tests do
 not open a window or audio device.
+
+## 16. F5 Tesela and UI integration findings
+
+### 16.1 Map updates on existing keys
+
+`map` assignment `@map[key] = value` panics when the key is absent, and
+`insert` does not replace an existing key. Use remove-then-insert or an
+explicit membership branch for both new and existing keys. Multiple `_ =`
+discard assignments in one scope can also trigger an immutability diagnostic;
+prefer remove/insert or binding the result to a named local where a boolean is
+needed.
+
+### 16.2 Methods need `enchanting` and mutating methods need `mut`
+
+Forgetting `enchanting Rune` leaves methods parsed as fields. Mutating methods
+must be declared `mut method = (...)`; otherwise C++ codegen rejects writes to
+read-only `this`. On external dependency types (for example
+`InterfaceContext.theme()`, `.open_column()`), importing the module that
+defines the type (for example `tesela/src/lib` and `tesela/src/theme`) is
+required before method/field lookup resolves.
+
+### 16.3 Cross-package field access and type-name collisions
+
+Reading fields returned from dependency packages can require an explicitly
+typed local. When two imported realms expose the same short rune name (for
+example Orquium `Color` and `std/color` `Color`), field lookup on an inferred
+value can resolve the wrong rune. Tests that need to inspect Orquium payload
+colors use a small helper realm that imports only Orquium; production bridge
+code reads fields inside its own realm where types are unambiguous.
+
+### 16.4 Data-backed TextMeasurer works with a closure
+
+Tesela's `TextMeasurer(function<(TextMeasureRequest) -> TextLayout>?)` accepts
+a closure that captures a `FontMetricsBook` value by copy. Read-only data
+metrics need no global state, no mutable capture and no Tesela API extension.
+The closure calls a same-realm top-level measurement function and compiled
+cleanly. Missing font identifiers must be handled explicitly; default empty
+layout and opt-in fallback are both tested.
+
+### 16.5 Immediate-mode click visibility
+
+Tesela's `finish_frame()` runs interaction after widget declarations. A
+button's `clicked` state becomes visible to `button()` on the next frame's
+declaration. The reference bridge therefore queues an intent on that next
+declaration and drains it at the following frame start; the release frame
+itself does not report a click. Tests assert this exact timing and that the
+intent drains once.
+
+### 16.6 Same-repository dependency commits must align
+
+The package resolver treats two git dependencies on the same repository URL as
+a conflict even when they use different `subpath`s and commits. The reference
+app therefore imports the in-repository adapter sources by relative path while
+declaring only the pinned `orquium`, `tesela` and raylib packages. The pure
+`orquium-tesela` package and reference app depend on the same pinned core
+commit as the F4 adapter's core dependency.

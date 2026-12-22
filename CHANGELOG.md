@@ -9,6 +9,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- F5 pure `orquium-tesela` package under `adapters/tesela/` with pinned `orquium` and Tesela dependencies and lock: InputSnapshot-to-FrameInput bridge, UiClaims extraction with clipped pointer regions/capture policy/modal detection, render-command translation to DrawList, persistent UI layer with queued intents/screen reset, and pure data-backed text metrics with explicit fallback policy.
+- F5 data-backed text measurer closure and `extract_font_metrics` in the raylib adapter, extracting real glyph advances and vertical metrics from the loaded font; raylib smoke test verifies real loaded-font metrics.
+- F5 executable raylib reference app under `adapters/tesela/examples/app/` with Menu, Play HUD and world-click scoring, Records CRUD form/list/modal/versioned JSON save, Settings, keyboard/pointer/resize navigation and display smoke script.
+- F5 adversarial UI tests for click arbitration, modal blocking, text capture, focus loss, stale claims after layout/UI disappearance and exactly-once intent timing; documentation in `docs/UI.md`, ADR 0002 resolution, adapter README and updated design/language/test-matrix notes.
 - F4 `orquium-raylib` C++-backed adapter package under `adapters/raylib/` with pinned `orquium` and raylib dependencies and lock, window/audio-device lifecycle, input polling and neutral mapping, 2D render executor, asset loading/release lifecycle, audio executor with buses/fades/voice limit and host request processing.
 - F4 raylib Pong example with real keyboard input, texture/sound assets, neutral draw extraction and audio feedback, plus a three-frame display/audio smoke test; pure adapter tests for input mapping, render support, asset lifecycle, audio preflight, host requests and capabilities.
 - F4 adapter guides: `adapters/raylib/README.md`, `docs/CAPABILITIES.md`, `docs/ASSETS.md` and `docs/NATIVE_BOUNDARY.md`; core render/asset/audio/frame documents record the F4 implementation notes.

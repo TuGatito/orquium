@@ -1,0 +1,133 @@
+-- Persistent Tesela UI layer for Orquium applications.
+--
+-- The layer retains the Tesela InterfaceContext, previous-frame UiClaims,
+-- capture policy, input bridge and queued UI intents. Applications begin a UI
+-- build after simulation, declare widgets with the context, finish the build to
+-- get claims/render commands, and drain intents at the next frame's stage 2.
+
+realm orquium_tesela
+
+invoke "orquium/src/lib" as orquium
+invoke "tesela/src/lib" as tesela
+invoke "tesela/src/types" as types
+invoke "tesela/src/theme" as ui_theme
+invoke "tesela/src/commands" as tesela_commands
+invoke "./input_bridge" as input_bridge
+invoke "./claims" as claims_module
+
+-- Application-level UI action queued for the next frame's stage 2. The
+-- identifier and payload are application-defined values.
+rune UiIntent
+  identifier: string
+  source_identifier: string
+  payload: string
+  sequence: int64_t
+
+  constructor(intent_identifier: string = "", source: string = "", intent_payload: string = "", intent_sequence: int64_t = int64_t::from(0))
+    @identifier = intent_identifier
+    @source_identifier = source
+    @payload = intent_payload
+    @sequence = intent_sequence
+
+-- Result of finishing one Tesela UI build.
+rune UiFrameResult
+  claims: orquium::UiClaims
+  render_commands: vector<tesela_commands::RenderCommand>
+  focused_control: string
+  cursor_kind_code: int
+  node_count: int
+  event_count: int
+
+  constructor()
+    @claims = orquium::UiClaims()
+    @render_commands = []
+    @focused_control = ""
+    @cursor_kind_code = 0
+    @node_count = 0
+    @event_count = 0
+
+-- Persistent UI state for one application screen. `context` is intentionally
+-- accessible so the application can declare Tesela widgets between
+-- begin_ui_build and finish_ui_build.
+rune TeselaUiLayer
+  context: tesela::InterfaceContext
+  previous_claims: orquium::UiClaims
+  capture_policy: claims_module::TeselaCapturePolicy
+  private text_measurer: types::TextMeasurer
+  private input_bridge_state: input_bridge::TeselaInputBridge
+  private pending_intents: orquium::Queue<UiIntent>
+  private current_screen_identifier: string
+  private next_intent_sequence: int64_t
+
+  constructor(measurer: types::TextMeasurer = types::TextMeasurer(), initial_theme: ui_theme::ThemeTokens? = none)
+    @context = tesela::InterfaceContext(measurer, initial_theme)
+    @previous_claims = orquium::UiClaims()
+    @capture_policy = claims_module::TeselaCapturePolicy()
+    @text_measurer = measurer
+    @input_bridge_state = input_bridge::TeselaInputBridge()
+    @pending_intents = orquium::Queue<UiIntent>()
+    @current_screen_identifier = ""
+    @next_intent_sequence = int64_t::from(0)
+
+-- Resets UI transient state for a screen change: context layout/focus/scroll,
+-- previous claims, input bridge, capture policy and pending intents. The
+-- current theme and text measurer are preserved.
+reset_ui_layer = ( mut layer: TeselaUiLayer, screen_identifier: string) -> void
+  current_theme = layer.context.theme()
+  layer.context = tesela::InterfaceContext(layer.text_measurer, current_theme)
+  layer.previous_claims.clear()
+  layer.capture_policy = claims_module::TeselaCapturePolicy()
+  input_bridge::reset_input_bridge( mut layer.input_bridge_state)
+  layer.pending_intents.clear()
+  layer.current_screen_identifier = screen_identifier
+  layer.next_intent_sequence = int64_t::from(0)
+
+-- Resets the layer only when the active screen identifier changes. Call at
+-- the start of each frame or immediately after applying a screen transition.
+ensure_ui_screen = ( mut layer: TeselaUiLayer, screen_identifier: string) -> bool
+  if layer.current_screen_identifier == screen_identifier
+    return false
+  reset_ui_layer( mut layer, screen_identifier)
+  true
+
+-- Begins a UI build for one frame with a neutral input snapshot and host frame
+-- delta. Declare widgets on `layer.context` until finish_ui_build.
+begin_ui_build = ( mut layer: TeselaUiLayer, viewport: types::Dimensions, snapshot: orquium::InputSnapshot, frame_delta_seconds: double) -> void
+  if not snapshot.is_focused()
+    layer.context.set_focus("")
+  frame_input = input_bridge::translate_input( mut layer.input_bridge_state, snapshot, frame_delta_seconds)
+  layer.context.begin_frame(viewport, frame_input)
+
+-- Finishes the Tesela frame, extracts next-frame claims and returns render
+-- commands plus focus/cursor metadata. `application_modal_active` is the
+-- application's immediate modal policy for this frame.
+finish_ui_build = ( mut layer: TeselaUiLayer, application_modal_active: bool) -> UiFrameResult
+  layer.context.finish_frame()
+  new_claims = claims_module::extract_ui_claims(layer.context, layer.capture_policy, application_modal_active)
+  layer.previous_claims = new_claims
+  mut result = UiFrameResult()
+  result.claims = new_claims
+  result.render_commands = layer.context.render_commands()
+  result.focused_control = layer.context.focused_id()
+  result.cursor_kind_code = layer.context.cursor_kind().to_int()
+  result.node_count = int::try_from(layer.context.node_count()).value_or(0)
+  result.event_count = int::try_from(#layer.context.events()).value_or(0)
+  result
+
+-- Queues one UI intent. Call only when a widget reports a click/change so the
+-- action is produced once and applied by the application on the next frame.
+queue_ui_intent = ( mut layer: TeselaUiLayer, identifier: string, source_identifier: string, payload: string = "") -> int64_t
+  sequence = layer.next_intent_sequence
+  layer.next_intent_sequence = layer.next_intent_sequence + int64_t::from(1)
+  layer.pending_intents.push(UiIntent(identifier, source_identifier, payload, sequence))
+  sequence
+
+-- Drains queued UI intents in FIFO order. Call at frame start stage 2.
+take_ui_intents = ( mut layer: TeselaUiLayer) -> vector<UiIntent>
+  mut drained: vector<UiIntent> = []
+  mut next_option = layer.pending_intents.pop()
+  while next_option.is_some()
+    intent: UiIntent = next_option.value()
+    drained.push(intent)
+    next_option = layer.pending_intents.pop()
+  drained

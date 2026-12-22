@@ -1,0 +1,94 @@
+-- F5 neutral snapshot to Tesela FrameInput mapping: pointer, wheel, keyboard
+-- navigation, text, focus loss, double-click and gamepad navigation.
+
+invoke "std/test"
+invoke "orquium/src/lib" as orquium
+invoke "tesela/src/types" as types
+invoke "../src/lib" as ui_bridge
+
+test_pointer_wheel_and_text = -> void
+  mut bridge = ui_bridge::TeselaInputBridge()
+  mut snapshot = orquium::InputSnapshot()
+  snapshot.set_pointer_position(orquium::Vector2(50.0, 60.0))
+  snapshot.set_pointer_button(orquium::pointer_button_left, true)
+  snapshot.set_wheel_delta(orquium::Vector2(0.0, 1.0))
+  snapshot.set_text_input("hi")
+  frame_input: types::FrameInput = ui_bridge::translate_input( mut bridge, snapshot, 0.016)
+  test::equal(frame_input.pointer_position.x, 50.0, "pointer x")
+  test::equal(frame_input.pointer_position.y, 60.0, "pointer y")
+  test::is_true(frame_input.pointer_down, "left pointer down")
+  test::is_true(frame_input.pointer_just_pressed, "left pointer press edge")
+  test::is_false(frame_input.pointer_just_released, "no release edge")
+  test::equal(frame_input.wheel_delta.y, -32.0, "wheel maps to scroll point delta")
+  test::equal(frame_input.text_input, "hi", "text forwarded")
+  test::is_false(frame_input.secondary_down, "right button not held")
+
+  mut release_snapshot = orquium::InputSnapshot()
+  release_snapshot.set_pointer_position(orquium::Vector2(50.0, 60.0))
+  release_snapshot.set_pointer_button(orquium::pointer_button_right, true)
+  release_snapshot.clear_frame_edges()
+  release_snapshot.set_pointer_button(orquium::pointer_button_right, false)
+  release_input: types::FrameInput = ui_bridge::translate_input( mut bridge, release_snapshot, 0.016)
+  test::is_true(release_input.secondary_just_released, "right release mapped")
+
+test_keyboard_events_and_modifiers = -> void
+  mut bridge = ui_bridge::TeselaInputBridge()
+  mut snapshot = orquium::InputSnapshot()
+  snapshot.set_key_down(orquium::Key(340), true)
+  snapshot.set_key(orquium::key_tab, true)
+  snapshot.set_key(orquium::key_enter, true)
+  snapshot.set_key(orquium::key_left, true)
+  snapshot.set_key(orquium::Key(268), true)
+  snapshot.set_key(orquium::key_backspace, true)
+  frame_input: types::FrameInput = ui_bridge::translate_input( mut bridge, snapshot, 0.016)
+  test::equal(#frame_input.key_events, size_t::from(5), "five key events")
+  test::is_true(frame_input.key_events[0].key.is_tab(), "tab event")
+  test::is_true(frame_input.key_events[0].shift, "shift held")
+  test::is_true(frame_input.key_events[1].key.is_enter(), "enter event")
+  test::is_true(frame_input.key_events[2].key.is_left(), "left event")
+  test::is_true(frame_input.key_events[3].key.is_home(), "home event")
+  test::is_true(frame_input.key_events[4].key.is_backspace(), "backspace event")
+
+test_focus_loss_and_double_click = -> void
+  mut bridge = ui_bridge::TeselaInputBridge()
+  mut first = orquium::InputSnapshot()
+  first.set_pointer_position(orquium::Vector2(10.0, 10.0))
+  first.set_pointer_button(orquium::pointer_button_left, true)
+  first_input: types::FrameInput = ui_bridge::translate_input( mut bridge, first, 0.1)
+  test::is_false(first_input.double_clicked, "first click is not a double click")
+
+  mut second = orquium::InputSnapshot()
+  second.set_pointer_position(orquium::Vector2(11.0, 11.0))
+  second.set_pointer_button(orquium::pointer_button_left, true)
+  second_input: types::FrameInput = ui_bridge::translate_input( mut bridge, second, 0.1)
+  test::is_true(second_input.double_clicked, "two close presses produce double click")
+
+  mut unfocused = orquium::InputSnapshot()
+  unfocused.set_focus( false)
+  unfocused.set_pointer_position(orquium::Vector2(11.0, 11.0))
+  unfocused_input: types::FrameInput = ui_bridge::translate_input( mut bridge, unfocused, 0.016)
+  test::is_true(unfocused_input.pointer_position.x < -1000.0, "unfocused input parks pointer offscreen")
+  test::is_false(unfocused_input.pointer_down, "unfocused input has no pointer state")
+
+  mut after_focus = orquium::InputSnapshot()
+  after_focus.set_pointer_position(orquium::Vector2(11.0, 11.0))
+  after_focus.set_pointer_button(orquium::pointer_button_left, true)
+  after_input: types::FrameInput = ui_bridge::translate_input( mut bridge, after_focus, 0.1)
+  test::is_false(after_input.double_clicked, "focus loss resets click history")
+
+test_gamepad_navigation = -> void
+  mut bridge = ui_bridge::TeselaInputBridge()
+  mut snapshot = orquium::InputSnapshot()
+  snapshot.set_gamepad_connected(0, true)
+  snapshot.set_gamepad_button(0, orquium::GamepadButton(13), true)
+  snapshot.set_gamepad_button(0, orquium::gamepad_button_a, true)
+  frame_input: types::FrameInput = ui_bridge::translate_input( mut bridge, snapshot, 0.016)
+  test::equal(#frame_input.key_events, size_t::from(2), "d-pad and A map to key events")
+  test::is_true(frame_input.key_events[0].key.is_left(), "d-pad left maps to left")
+  test::is_true(frame_input.key_events[1].key.is_enter(), "gamepad A maps to enter")
+
+main = -> void
+  test_pointer_wheel_and_text()
+  test_keyboard_events_and_modifiers()
+  test_focus_loss_and_double_click()
+  test_gamepad_navigation()

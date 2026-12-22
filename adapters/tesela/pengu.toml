@@ -1,0 +1,18 @@
+[package]
+name = "orquium-tesela"
+version = "0.1.0"
+type = "lib"
+kind = "pengu"
+entry = "src/lib.pengu"
+description = "Pure Tesela integration for Orquium: input bridge, UI claims, render translation, persistent layer and data-backed text metrics."
+license = "MIT"
+
+[dependencies.orquium]
+git = "https://github.com/TuGatito/orquium"
+ref = "ab90583"
+subpath = "."
+
+[dependencies.tesela]
+git = "https://github.com/TuGatito/tesela"
+ref = "651c927"
+subpath = "."

@@ -56,3 +56,13 @@ kinds are rejected before any backend call.
 returns an Orquium `Vector2` in logical pixels. Font code 0 uses the host
 default font; another code must map to a loaded font resource. This provider is
 ready for the F5 Tesela integration and does not leak raylib font values.
+
+## Font metrics extraction (F5)
+
+`extract_font_metrics(mut adapter_host, window, font_code, identifier)`
+returns neutral `RaylibFontMetrics` data for the default font (code 0) or a
+loaded font asset. Glyph advances 32..255 are queried from the loaded raylib
+font with `GetGlyphInfo`, vertical metrics use `MeasureTextEx`, and
+`units_per_em` equals the font base size. The reference Tesela app converts
+this data into pure `orquium-tesela::FontMetrics` so layout uses the real
+loaded font metrics without backend calls during measurement.

@@ -1,0 +1,75 @@
+-- F5 pure data-backed text metrics: widths, wrapping, ellipsis, line metrics,
+-- missing-font behavior and the closure-backed Tesela TextMeasurer.
+
+invoke "std/test"
+invoke "tesela/src/types" as types
+invoke "../src/lib" as ui_bridge
+
+synthetic_metrics = -> ui_bridge::FontMetrics
+  mut metrics = ui_bridge::FontMetrics("test-font", 1000.0, 800.0, 200.0, 0.0, 250.0, 500.0)
+  metrics.set_advance(97, 500.0)
+  metrics.set_advance(98, 600.0)
+  metrics.set_advance(46, 250.0)
+  metrics
+
+test_advance_and_line_metrics = -> void
+  metrics = synthetic_metrics()
+  request = types::TextMeasureRequest("ab", "test-font", 20.0, types::UNBOUNDED, false, size_t::from(0), false)
+  layout = ui_bridge::measure_with_font_metrics(request, metrics)
+  test::is_true((layout.total_width - 22.0).abs() < 0.0001, "advances scale from design units")
+  test::is_true((layout.total_height - 20.0).abs() < 0.0001, "line height is ascent plus descent")
+  test::is_true((layout.baseline - 16.0).abs() < 0.0001, "baseline comes from ascent")
+  test::equal(layout.lines[0].text, "ab", "line keeps source text")
+
+test_wrapping_and_multiline = -> void
+  metrics = synthetic_metrics()
+  request = types::TextMeasureRequest("aa aa", "test-font", 20.0, 22.0, true, size_t::from(0), false)
+  layout = ui_bridge::measure_with_font_metrics(request, metrics)
+  test::equal(#layout.lines, size_t::from(2), "words wrap into two lines")
+  test::is_true((layout.total_height - 40.0).abs() < 0.0001, "two lines have double height")
+  test::is_true((layout.total_width - 20.0).abs() < 0.0001, "widest line is one word")
+  multiline = types::TextMeasureRequest("a\nb", "test-font", 20.0, types::UNBOUNDED, true, size_t::from(0), false)
+  multiline_layout = ui_bridge::measure_with_font_metrics(multiline, metrics)
+  test::equal(#multiline_layout.lines, size_t::from(2), "newline splits lines")
+  test::is_true((multiline_layout.total_height - 40.0).abs() < 0.0001, "multiline height")
+
+test_ellipsis_and_max_lines = -> void
+  metrics = synthetic_metrics()
+  request = types::TextMeasureRequest("aaaa", "test-font", 20.0, 25.0, false, size_t::from(0), true)
+  layout = ui_bridge::measure_with_font_metrics(request, metrics)
+  test::equal(layout.lines[0].text, "a...", "ellipsis keeps fitting prefix")
+  test::is_true(layout.lines[0].width <= 25.0001, "ellipsized width fits")
+  short_request = types::TextMeasureRequest("aaaa", "test-font", 20.0, 16.0, false, size_t::from(0), true)
+  short_layout = ui_bridge::measure_with_font_metrics(short_request, metrics)
+  test::equal(short_layout.lines[0].text, "...", "prefix dropped when ellipsis alone fits")
+  max_request = types::TextMeasureRequest("aa aa aa", "test-font", 20.0, 22.0, true, size_t::from(1), true)
+  max_layout = ui_bridge::measure_with_font_metrics(max_request, metrics)
+  test::equal(#max_layout.lines, size_t::from(1), "max_lines limits line count")
+
+test_book_missing_font_and_fallback = -> void
+  mut strict_book = ui_bridge::FontMetricsBook( false)
+  strict_book.add_font(synthetic_metrics())
+  test::is_true(strict_book.has_metrics("test-font"), "book finds registered font")
+  test::is_false(strict_book.has_metrics("missing-font"), "book reports missing font")
+  missing_request = types::TextMeasureRequest("aa", "missing-font", 20.0, types::UNBOUNDED, false, size_t::from(0), false)
+  missing_layout = ui_bridge::measure_with_book(missing_request, strict_book)
+  test::equal(missing_layout.total_width, 0.0, "missing metrics do not silently approximate")
+  test::equal(missing_layout.lines[0].text, "", "missing metrics produce empty layout")
+  mut fallback_book = ui_bridge::FontMetricsBook( true)
+  fallback_layout = ui_bridge::measure_with_book(missing_request, fallback_book)
+  test::is_true(fallback_layout.total_width > 0.0, "explicit fallback measures with approximation")
+
+test_tesela_measurer_closure = -> void
+  mut book = ui_bridge::FontMetricsBook( false)
+  book.add_font(synthetic_metrics())
+  measurer = ui_bridge::make_text_measurer(book)
+  request = types::TextMeasureRequest("ab", "test-font", 20.0, types::UNBOUNDED, false, size_t::from(0), false)
+  layout = measurer.measure(request)
+  test::is_true((layout.total_width - 22.0).abs() < 0.0001, "Tesela measurer uses supplied data metrics")
+
+main = -> void
+  test_advance_and_line_metrics()
+  test_wrapping_and_multiline()
+  test_ellipsis_and_max_lines()
+  test_book_missing_font_and_fallback()
+  test_tesela_measurer_closure()

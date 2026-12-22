@@ -1,7 +1,7 @@
 # ADR 0002: Text Measurement for UI Layout
 
 - **Date:** 2026-12-22
-- **Status:** Accepted for direction; exact provider signature finalized in F5
+- **Status:** Accepted and implemented in F5
 - **Phases affected:** F0, F2, F5
 - **Related:** Tesela `TextMeasurer` in `src/types.pengu`
 
@@ -103,11 +103,25 @@ Several approaches must be compared:
 - Applications using fallback metrics must opt into and document that
   limitation.
 
-## Follow-up in F5
+## Follow-up in F5 — resolved
 
-1. Prototype the metrics data flow and Tesela measurer integration.
-2. Record the exact chosen interface and minimum Tesela version in this ADR or
-   a superseding record.
-3. Cover wrapping, multiline line height, baseline/vertical alignment, text
-   clipping and focus/caret geometry with real and synthetic metrics.
-4. Keep fallback behavior explicit and tested.
+1. **Chosen interface.** `orquium-tesela` defines pure `FontMetrics` data and a
+   `FontMetricsBook`. `make_text_measurer(book)` returns a Tesela
+   `TextMeasurer` whose function value captures the book by copy as read-only
+   data. No global state or Tesela API extension was needed.
+2. **Minimum Tesela version.** Tesela `0.13.0` remains the minimum; the
+   existing `TextMeasurer(function<(TextMeasureRequest) -> TextLayout>?)`
+   contract is sufficient.
+3. **Backend extraction.** `orquium-raylib` exposes `extract_font_metrics`
+   returning neutral `RaylibFontMetrics`: glyph advances come from the loaded
+   raylib font's glyph table, vertical metrics from `MeasureTextEx`, and
+   `units_per_em` is the font base size. The reference app converts this data
+   into `FontMetrics` for layout; no backend call happens during measurement.
+4. **Fallback.** Missing font identifiers produce an empty layout by default.
+   `FontMetricsBook(true)` explicitly opts into Tesela's monospaced estimate.
+5. **Coverage.** `adapters/tesela/tests/text_measurement.test.pengu` covers
+   synthetic advances, line height/baseline, wrapping, multiline text,
+   ellipsis/max-lines, missing-font behavior, explicit fallback and the
+   closure-backed measurer. The raylib smoke test extracts real metrics from
+   the loaded default font and checks non-zero design units and populated glyph
+   advances. The reference app uses those metrics for its live Tesela layout.

@@ -1,0 +1,134 @@
+-- Neutral InputSnapshot to Tesela FrameInput bridge.
+--
+-- Maps pointer buttons, wheel, keyboard edges, text, focus, navigation keys
+-- and common gamepad navigation into Tesela's per-frame input value. A small
+-- retained helper tracks double-click timing using frame deltas supplied by
+-- the application; no wall-clock query or backend state is used.
+
+realm orquium_tesela
+
+invoke "std/double"
+invoke "orquium/src/lib" as orquium
+invoke "tesela/src/types" as types
+
+-- Retained double-click detection state for one UI surface.
+rune TeselaInputBridge
+  private elapsed_seconds: double
+  private last_click_time: double
+  private last_click_x: double
+  private last_click_y: double
+  private double_click_window: double
+  private double_click_radius: double
+
+  constructor(double_click_window_seconds: double = 0.35, double_click_radius_pixels: double = 6.0)
+    @elapsed_seconds = 0.0
+    @last_click_time = -10.0
+    @last_click_x = -10000.0
+    @last_click_y = -10000.0
+    @double_click_window = double_click_window_seconds.max(0.05)
+    @double_click_radius = double_click_radius_pixels.max(1.0)
+
+-- Clears retained click timing. Call on screen transitions or focus loss.
+reset_input_bridge = ( mut bridge: TeselaInputBridge) -> void
+  bridge.elapsed_seconds = 0.0
+  bridge.last_click_time = -10.0
+  bridge.last_click_x = -10000.0
+  bridge.last_click_y = -10000.0
+
+-- Translates one neutral input snapshot into Tesela FrameInput. Frame delta is
+-- used only for double-click timing and must come from the host timing value.
+translate_input = ( mut bridge: TeselaInputBridge, snapshot: orquium::InputSnapshot, frame_delta_seconds: double) -> types::FrameInput
+  if not snapshot.is_focused()
+    reset_input_bridge( mut bridge)
+    return types::FrameInput()
+
+  mut effective_delta = frame_delta_seconds
+  if effective_delta < 0.0
+    effective_delta = 0.0
+  bridge.elapsed_seconds = bridge.elapsed_seconds + effective_delta
+
+  pointer_position = snapshot.pointer_position()
+  mut pointer_x = pointer_position.x
+  mut pointer_y = pointer_position.y
+  if snapshot.touch_count() > 0 and not snapshot.is_pointer_button_down(orquium::pointer_button_left)
+    touch_option = snapshot.touch_at(size_t::from(0))
+    if touch_option.is_some()
+      contact: orquium::TouchContact = touch_option.value()
+      pointer_x = contact.position.x
+      pointer_y = contact.position.y
+
+  left_down = snapshot.is_pointer_button_down(orquium::pointer_button_left)
+  left_pressed = snapshot.was_pointer_button_pressed(orquium::pointer_button_left)
+  left_released = snapshot.was_pointer_button_released(orquium::pointer_button_left)
+  right_down = snapshot.is_pointer_button_down(orquium::pointer_button_right)
+  right_pressed = snapshot.was_pointer_button_pressed(orquium::pointer_button_right)
+  right_released = snapshot.was_pointer_button_released(orquium::pointer_button_right)
+
+  mut double_clicked: bool = false
+  if left_pressed
+    delta_x = (pointer_x - bridge.last_click_x).abs()
+    delta_y = (pointer_y - bridge.last_click_y).abs()
+    elapsed_since = bridge.elapsed_seconds - bridge.last_click_time
+    if elapsed_since >= 0.0 and elapsed_since <= bridge.double_click_window and delta_x <= bridge.double_click_radius and delta_y <= bridge.double_click_radius
+      double_clicked = true
+      bridge.last_click_time = -10.0
+    else
+      bridge.last_click_time = bridge.elapsed_seconds
+      bridge.last_click_x = pointer_x
+      bridge.last_click_y = pointer_y
+
+  shift_held = snapshot.is_key_down(orquium::Key(340)) or snapshot.is_key_down(orquium::Key(344))
+  control_held = snapshot.is_key_down(orquium::Key(341)) or snapshot.is_key_down(orquium::Key(345))
+
+  mut key_events: vector<types::KeyEvent> = []
+  mut key_index: size_t = size_t::from(0)
+  while key_index < snapshot.key_pressed_count()
+    key_option = snapshot.key_pressed_at(key_index)
+    if key_option.is_some()
+      code = key_option.value().code()
+      if code == orquium::key_tab.code()
+        key_events.push(types::KeyEvent(types::KeyCode::Tab, shift_held, control_held))
+      else if code == orquium::key_enter.code()
+        key_events.push(types::KeyEvent(types::KeyCode::Enter, shift_held, control_held))
+      else if code == orquium::key_space.code()
+        key_events.push(types::KeyEvent(types::KeyCode::Space, shift_held, control_held))
+      else if code == orquium::key_escape.code()
+        key_events.push(types::KeyEvent(types::KeyCode::Escape, shift_held, control_held))
+      else if code == orquium::key_up.code()
+        key_events.push(types::KeyEvent(types::KeyCode::Up, shift_held, control_held))
+      else if code == orquium::key_down.code()
+        key_events.push(types::KeyEvent(types::KeyCode::Down, shift_held, control_held))
+      else if code == orquium::key_left.code()
+        key_events.push(types::KeyEvent(types::KeyCode::Left, shift_held, control_held))
+      else if code == orquium::key_right.code()
+        key_events.push(types::KeyEvent(types::KeyCode::Right, shift_held, control_held))
+      else if code == 268
+        key_events.push(types::KeyEvent(types::KeyCode::Home, shift_held, control_held))
+      else if code == 269
+        key_events.push(types::KeyEvent(types::KeyCode::End, shift_held, control_held))
+      else if code == 266
+        key_events.push(types::KeyEvent(types::KeyCode::PageUp, shift_held, control_held))
+      else if code == 267
+        key_events.push(types::KeyEvent(types::KeyCode::PageDown, shift_held, control_held))
+      else if code == orquium::key_backspace.code()
+        key_events.push(types::KeyEvent(types::KeyCode::Backspace, shift_held, control_held))
+      else if code == 261
+        key_events.push(types::KeyEvent(types::KeyCode::Delete, shift_held, control_held))
+    key_index = key_index + size_t::from(1)
+
+  if snapshot.was_gamepad_button_pressed(0, orquium::GamepadButton(10))
+    key_events.push(types::KeyEvent(types::KeyCode::Up, shift_held, control_held))
+  if snapshot.was_gamepad_button_pressed(0, orquium::GamepadButton(11))
+    key_events.push(types::KeyEvent(types::KeyCode::Right, shift_held, control_held))
+  if snapshot.was_gamepad_button_pressed(0, orquium::GamepadButton(12))
+    key_events.push(types::KeyEvent(types::KeyCode::Down, shift_held, control_held))
+  if snapshot.was_gamepad_button_pressed(0, orquium::GamepadButton(13))
+    key_events.push(types::KeyEvent(types::KeyCode::Left, shift_held, control_held))
+  if snapshot.was_gamepad_button_pressed(0, orquium::gamepad_button_a)
+    key_events.push(types::KeyEvent(types::KeyCode::Enter, shift_held, control_held))
+  if snapshot.was_gamepad_button_pressed(0, orquium::gamepad_button_b)
+    key_events.push(types::KeyEvent(types::KeyCode::Escape, shift_held, control_held))
+
+  wheel = snapshot.wheel_delta()
+  wheel_delta = types::Point(-wheel.x * 32.0, -wheel.y * 32.0)
+  types::FrameInput(types::Point(pointer_x, pointer_y), left_down, left_pressed, left_released, wheel_delta, key_events, snapshot.text_input(), right_down, right_pressed, right_released, double_clicked, "", "")

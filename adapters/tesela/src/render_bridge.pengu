@@ -1,0 +1,148 @@
+-- Translation from Tesela RenderCommand values to neutral Orquium DrawList
+-- commands. No Tesela type enters the core package.
+
+realm orquium_tesela
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/math"
+invoke "std/string"
+invoke "orquium/src/lib" as orquium
+invoke "tesela/src/commands" as tesela_commands
+invoke "tesela/src/types" as types
+
+-- Maps Tesela font and texture identifiers to neutral Orquium handles and
+-- logical texture dimensions. The empty font key is the default font.
+rune UiRenderBindings
+  private font_handles: map<string, orquium::FontHandle>
+  private texture_handles: map<string, orquium::TextureHandle>
+  private texture_sizes: map<string, orquium::Vector2>
+
+  constructor(default_font: orquium::FontHandle)
+    @font_handles = map<string, orquium::FontHandle>{}
+    @texture_handles = map<string, orquium::TextureHandle>{}
+    @texture_sizes = map<string, orquium::Vector2>{}
+    _ = @font_handles.insert("", default_font)
+
+enchanting UiRenderBindings
+  mut bind_font = (identifier: string, handle: orquium::FontHandle) -> void
+    @font_handles.remove(identifier)
+    @font_handles.insert(identifier, handle)
+
+  mut bind_texture = (identifier: string, handle: orquium::TextureHandle, width: double, height: double) -> void
+    @texture_handles.remove(identifier)
+    @texture_handles.insert(identifier, handle)
+    @texture_sizes.remove(identifier)
+    @texture_sizes.insert(identifier, orquium::Vector2(width, height))
+
+  font_for = (identifier: string) -> orquium::FontHandle?
+    specific = @font_handles.get(identifier)
+    if specific.is_some()
+      return specific
+    @font_handles.get("")
+
+  texture_for = (identifier: string) -> orquium::TextureHandle?
+    @texture_handles.get(identifier)
+
+  texture_size_for = (identifier: string) -> orquium::Vector2?
+    @texture_sizes.get(identifier)
+
+convert_color = (source: color::Color, opacity: double) -> orquium::Color
+  alpha = (source.a * opacity).clamp(0.0, 1.0)
+  orquium::Color(source.r.clamp(0.0, 1.0), source.g.clamp(0.0, 1.0), source.b.clamp(0.0, 1.0), alpha)
+
+convert_rect = (rectangle: types::Rect) -> orquium::Rectangle
+  orquium::Rectangle(rectangle.x, rectangle.y, rectangle.width, rectangle.height)
+
+same_rectangle = (first: orquium::Rectangle, second: orquium::Rectangle) -> bool
+  first.x == second.x and first.y == second.y and first.width == second.width and first.height == second.height
+
+-- Appends translated Tesela UI commands to a neutral DrawList at `layer` and
+-- `depth`, preserving command order and emitting scissor changes for clips.
+-- Returns the number of skipped custom commands or invalid clips.
+append_tesela_commands = ( mut draw_list: orquium::DrawList, source_commands: vector<tesela_commands::RenderCommand>, bindings: UiRenderBindings, layer: int, depth: double) -> int
+  mut skipped: int = 0
+  mut clip_active: bool = false
+  mut active_clip = orquium::Rectangle()
+  mut command_index: size_t = size_t::from(0)
+  while command_index < #source_commands
+    command = source_commands[command_index]
+    clip_source = command.clip_rect
+    if clip_source.width <= 0.0 or clip_source.height <= 0.0
+      skipped = skipped + 1
+      command_index = command_index + size_t::from(1)
+      continue
+    clip_rectangle = convert_rect(clip_source)
+    if not clip_active or not same_rectangle(active_clip, clip_rectangle)
+      draw_list.push_scissor(clip_rectangle, layer, depth)
+      active_clip = clip_rectangle
+      clip_active = true
+
+    rectangle_option = command.as_rectangle()
+    border_option = command.as_border()
+    line_option = command.as_line()
+    text_option = command.as_text()
+    custom_option = command.as_custom()
+
+    if rectangle_option.is_some()
+      shape: tesela_commands::DrawRectangleCommand = rectangle_option.value()
+      draw_list.push_rectangle(convert_rect(shape.rect), convert_color(shape.color, shape.opacity), true, shape.corner_radius.max(0.0), 0.0, layer, depth)
+    else if border_option.is_some()
+      border: tesela_commands::DrawBorderCommand = border_option.value()
+      if border.width > 0.0
+        draw_list.push_rectangle(convert_rect(border.rect), convert_color(border.color, border.opacity), false, border.corner_radius.max(0.0), border.width, layer, depth)
+      else
+        skipped = skipped + 1
+    else if line_option.is_some()
+      line: tesela_commands::DrawLineCommand = line_option.value()
+      draw_list.push_line(orquium::Vector2(line.start.x, line.start.y), orquium::Vector2(line.end.x, line.end.y), convert_color(line.color, line.opacity), line.thickness.max(0.5), layer, depth)
+    else if text_option.is_some()
+      text_command: tesela_commands::DrawTextCommand = text_option.value()
+      font_option = bindings.font_for(text_command.font_id)
+      if font_option.is_some() and text_command.font_size > 0.0
+        draw_list.push_text(font_option.value(), text_command.text, orquium::Vector2(text_command.position.x, text_command.position.y), text_command.font_size, convert_color(text_command.color, text_command.opacity), layer, depth)
+      else
+        skipped = skipped + 1
+    else if custom_option.is_some()
+      custom: tesela_commands::DrawCustomCommand = custom_option.value()
+      if custom.identifier == "image"
+        parts = custom.payload.split("|")
+        fit_mode = if #parts >= 2 then parts[0] else "contain"
+        texture_identifier = if #parts >= 2 then parts[1] else custom.payload
+        texture_option = bindings.texture_for(texture_identifier)
+        if texture_option.is_some()
+          texture_handle: orquium::TextureHandle = texture_option.value()
+          mut destination = convert_rect(custom.rect)
+          mut source_rectangle: orquium::Rectangle? = none
+          if fit_mode == "contain" or fit_mode == "cover"
+            size_option = bindings.texture_size_for(texture_identifier)
+            if size_option.is_some()
+              size = size_option.value()
+              if size.x > 0.0 and size.y > 0.0 and destination.width > 0.0 and destination.height > 0.0
+                if fit_mode == "contain"
+                  scale_x = destination.width / size.x
+                  scale_y = destination.height / size.y
+                  scale = math::min(scale_x, scale_y)
+                  draw_width = size.x * scale
+                  draw_height = size.y * scale
+                  destination = orquium::Rectangle(destination.x + (destination.width - draw_width) * 0.5, destination.y + (destination.height - draw_height) * 0.5, draw_width, draw_height)
+                else
+                  scale_x = destination.width / size.x
+                  scale_y = destination.height / size.y
+                  scale = math::max(scale_x, scale_y)
+                  source_width = destination.width / scale
+                  source_height = destination.height / scale
+                  source_rectangle = orquium::Rectangle((size.x - source_width) * 0.5, (size.y - source_height) * 0.5, source_width, source_height)
+          tint = orquium::Color(1.0, 1.0, 1.0, custom.opacity.clamp(0.0, 1.0))
+          draw_list.push_sprite(texture_handle, destination, source_rectangle, tint, layer, depth)
+        else
+          skipped = skipped + 1
+      else
+        skipped = skipped + 1
+    else
+      skipped = skipped + 1
+    command_index = command_index + size_t::from(1)
+
+  if clip_active
+    draw_list.push_clear_scissor(layer, depth)
+  skipped

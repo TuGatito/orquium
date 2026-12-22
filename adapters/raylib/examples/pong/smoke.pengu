@@ -43,6 +43,12 @@ smoke_assets = (window: penguray::Window, device: penguray::AudioDevice) -> void
   mut diagnostics = orquium::FrameDiagnostics()
   raylib_adapter::apply_asset_releases( mut adapter_host, mut assets, releases, mut diagnostics)
   test::is_true(assets.is_released(texture.code()), "release acknowledged after presentation")
+  metrics_option = raylib_adapter::extract_font_metrics( mut adapter_host, window, int64_t::from(0), "default")
+  test::is_some(metrics_option, "default font metrics can be extracted")
+  if metrics_option.is_some()
+    font_metrics: raylib_adapter::RaylibFontMetrics = metrics_option.value()
+    test::is_true(font_metrics.units_per_em > 0.0, "font metrics have design units")
+    test::is_true(font_metrics.advance_count() > size_t::from(50), "loaded font exposes real glyph advances")
   io::println("asset smoke passed")
 
 smoke_assets_device = (window: penguray::Window, device: penguray::AudioDevice) -> void

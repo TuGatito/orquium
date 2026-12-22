@@ -1,0 +1,87 @@
+-- Headless F5 reference application model test: CRUD intents, modal lifecycle,
+-- versioned save, screen navigation, play simulation and settings toggle.
+
+invoke "std/test"
+invoke "std/color"
+invoke "orquium/src/lib" as orquium
+invoke "orquium/examples/crud/save_model" as save_model
+invoke "tesela/src/types" as types
+invoke "tesela/src/widgets/number_input" as number_input_widget
+invoke "tesela/src/widgets/text_input" as text_input_widget
+invoke "../../../src/lib" as ui_bridge
+invoke "../src/reference_app" as reference_app
+
+apply_one = ( mut state: reference_app::ReferenceAppState, identifier: string, payload: string) -> void
+  mut intents: vector<ui_bridge::UiIntent> = []
+  intents.push(ui_bridge::UiIntent(identifier, "test", payload, int64_t::from(0)))
+  reference_app::process_reference_intents( mut state, intents)
+
+test_crud_modal_and_save = -> void
+  mut state = reference_app::create_reference_app_state()
+  test::equal(#state.document.buildings, size_t::from(2), "seed records")
+  apply_one( mut state, "record.select", "1")
+  test::equal(state.selected_id, 1, "record selected")
+  test::equal(state.record_name.text, "Town Hall", "form loads selected name")
+  test::is_true(state.record_level.value == 2.0, "form loads selected level")
+
+  state.record_name = text_input_widget::TextInputState("Castle")
+  state.record_level = number_input_widget::NumberInputState(3.0, 0)
+  apply_one( mut state, "record.apply", "")
+  updated = save_model::find_building(state.document, 1).value()
+  test::equal(updated.name, "Castle", "update intent modifies record")
+  test::equal(updated.level, 3, "update intent modifies level")
+
+  apply_one( mut state, "record.new", "")
+  test::equal(state.selected_id, 0, "new clears selection")
+  state.record_name = text_input_widget::TextInputState("Mine")
+  state.record_level = number_input_widget::NumberInputState(4.0, 0)
+  apply_one( mut state, "record.apply", "")
+  test::equal(state.selected_id, 3, "new record selected")
+  test::equal(#state.document.buildings, size_t::from(3), "create adds record")
+  created = save_model::find_building(state.document, 3).value()
+  test::equal(created.name, "Mine", "created name")
+  test::equal(created.level, 4, "created level")
+
+  apply_one( mut state, "record.delete_request", "")
+  test::is_true(state.modal_open, "delete request opens modal")
+  apply_one( mut state, "modal.close", "")
+  test::is_false(state.modal_open, "modal close intent closes modal")
+  apply_one( mut state, "record.delete_request", "")
+  apply_one( mut state, "record.delete_confirm", "")
+  test::is_false(state.modal_open, "confirm closes modal")
+  test::equal(#state.document.buildings, size_t::from(2), "delete removes selected record")
+  test::is_none(save_model::find_building(state.document, 3), "deleted record absent")
+
+  apply_one( mut state, "record.select", "2")
+  state.record_name = text_input_widget::TextInputState("")
+  apply_one( mut state, "record.apply", "")
+  test::is_true(state.save_status.contains("required") or state.save_status == "Name is required", "empty name rejected as status")
+
+  apply_one( mut state, "records.save", "")
+  test::is_true(#state.saved_text > size_t::from(0), "save produces JSON text")
+  roundtrip = save_model::load_document_text(state.saved_text)
+  test::is_true(roundtrip.succeeded, "saved JSON round trips")
+  test::is_true(state.save_status.contains("Saved"), "save status reports success")
+
+test_navigation_play_and_settings = -> void
+  mut state = reference_app::create_reference_app_state()
+  apply_one( mut state, "app.play", "")
+  test::equal(state.pending_screen_code, 1, "play intent requests play screen")
+  test::is_false(state.quit_requested, "play does not quit")
+  neutral = orquium::InputSnapshot()
+  mut step_frame: int = 0
+  while step_frame < 3
+    reference_app::simulate_reference_play( mut state, neutral, 0.5)
+    step_frame = step_frame + 1
+  test::is_true(state.game_time > 0.0, "fixed simulation advances game time")
+  test::is_true(state.game_score > 0, "HUD score state updates after simulation")
+  apply_one( mut state, "settings.toggle_theme", "")
+  initial_theme = state.dark_theme
+  apply_one( mut state, "settings.toggle_theme", "")
+  test::is_true(state.dark_theme != initial_theme, "theme toggle flips state")
+  apply_one( mut state, "app.quit", "")
+  test::is_true(state.quit_requested, "quit intent sets quit flag")
+
+main = -> void
+  test_crud_modal_and_save()
+  test_navigation_play_and_settings()

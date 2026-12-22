@@ -1,0 +1,232 @@
+-- Pure data-backed text measurement for Tesela layout.
+--
+-- Font metrics are plain data supplied by a backend or by tests: glyph
+-- advances, ascent, descent, line gap and units per em. Measurement scales
+-- those values by the requested font size and never queries a backend during
+-- layout. Missing metrics produce an empty layout unless the caller explicitly
+-- opts into the monospaced fallback measurer.
+
+realm orquium_tesela
+
+invoke "std/char"
+invoke "std/double"
+invoke "std/math"
+invoke "std/string"
+invoke "tesela/src/types" as types
+
+-- Font metric data in design units for one font identifier.
+rune FontMetrics
+  font_identifier: string
+  units_per_em: double
+  ascent: double
+  descent: double
+  line_gap: double
+  space_advance: double
+  default_advance: double
+  advances: map<int, double>
+
+  constructor(identifier: string = "", em_units: double = 1000.0, ascent_units: double = 800.0, descent_units: double = 200.0, gap_units: double = 0.0, space_units: double = 250.0, fallback_advance: double = 500.0)
+    @font_identifier = identifier
+    @units_per_em = em_units
+    @ascent = ascent_units
+    @descent = descent_units
+    @line_gap = gap_units
+    @space_advance = space_units
+    @default_advance = fallback_advance
+    @advances = map<int, double>{}
+
+enchanting FontMetrics
+  mut set_advance = (codepoint: int, advance_units: double) -> void
+    if codepoint in @advances
+      @advances[codepoint] = advance_units
+    else
+      _ = @advances.insert(codepoint, advance_units)
+
+  advance_for = (codepoint: int) -> double
+    if codepoint == 32
+      return @space_advance
+    advance_option = @advances.get(codepoint)
+    if advance_option.is_some()
+      return advance_option.value()
+    @default_advance
+
+  line_height_units = -> double
+    @ascent + @descent + @line_gap
+
+-- Collection of font metrics keyed by Tesela font identifier. The empty
+-- identifier can hold a default application font.
+rune FontMetricsBook
+  private metrics_by_identifier: map<string, FontMetrics>
+  private use_fallback_for_missing: bool
+  private allow_fallback: bool
+
+  constructor(allow_fallback_for_missing_fonts: bool = false)
+    @metrics_by_identifier = map<string, FontMetrics>{}
+    @use_fallback_for_missing = allow_fallback_for_missing_fonts
+    @allow_fallback = false
+
+enchanting FontMetricsBook
+  mut add_font = (metrics: FontMetrics) -> void
+    if metrics.font_identifier in @metrics_by_identifier
+      @metrics_by_identifier[metrics.font_identifier] = metrics
+    else
+      _ = @metrics_by_identifier.insert(metrics.font_identifier, metrics)
+
+  metrics_for = (font_identifier: string) -> FontMetrics?
+    @metrics_by_identifier.get(font_identifier)
+
+  has_metrics = (font_identifier: string) -> bool
+    @metrics_by_identifier.get(font_identifier).is_some()
+
+  fallback_enabled = -> bool
+    @use_fallback_for_missing
+
+  font_count = -> size_t
+    #@metrics_by_identifier
+
+-- Width of one text fragment in logical pixels using supplied metrics.
+measure_fragment_width = (text: string, metrics: FontMetrics, scale: double) -> double
+  mut total: double = 0.0
+  characters = text.chars()
+  mut index: size_t = 0
+  while index < #characters
+    code = characters[index].code()
+    total = total + metrics.advance_for(code) * scale
+    index = index + 1
+  total
+
+-- Shortens text with an ellipsis so its measured width fits max_width.
+ellipsize_with_metrics = (text: string, max_width: double, metrics: FontMetrics, scale: double) -> string
+  if measure_fragment_width(text, metrics, scale) <= max_width
+    return text
+  ellipsis = "..."
+  ellipsis_width = measure_fragment_width(ellipsis, metrics, scale)
+  if max_width <= ellipsis_width
+    return ellipsis
+  characters = text.chars()
+  mut prefix = ""
+  mut prefix_width: double = 0.0
+  mut index: size_t = 0
+  while index < #characters
+    character = characters[index]
+    next_width = metrics.advance_for(character.code()) * scale
+    if prefix_width + next_width + ellipsis_width > max_width
+      break
+    prefix = "#{prefix}#{character}"
+    prefix_width = prefix_width + next_width
+    index = index + 1
+  "#{prefix}#{ellipsis}"
+
+-- Measures and wraps text using one FontMetrics value.
+measure_with_font_metrics = (request: types::TextMeasureRequest, metrics: FontMetrics) -> types::TextLayout
+  em_units = metrics.units_per_em.max(1.0)
+  scale = request.font_size.max(0.01) / em_units
+  mut line_height = metrics.line_height_units() * scale
+  if line_height <= 0.0
+    line_height = request.font_size * 1.2
+  baseline = metrics.ascent * scale
+  bounded_width = request.max_width > 0.0 and request.max_width < types::UNBOUNDED * 0.5
+  do_wrap = request.wrap and bounded_width
+
+  paragraphs = request.text.split("\n")
+  mut lines: vector<types::TextLine> = []
+  mut max_line_width: double = 0.0
+  mut min_word_width: double = 0.0
+
+  mut paragraph_index: size_t = 0
+  while paragraph_index < #paragraphs
+    paragraph = paragraphs[paragraph_index]
+    if paragraph.is_empty()
+      lines.push(types::TextLine("", 0.0, line_height, baseline))
+      if request.max_lines > 0 and #lines >= request.max_lines
+        break
+      paragraph_index = paragraph_index + 1
+      continue
+
+    if not do_wrap
+      mut line_text = paragraph
+      if request.ellipsis and bounded_width
+        line_text = ellipsize_with_metrics(line_text, request.max_width, metrics, scale)
+      line_width = measure_fragment_width(line_text, metrics, scale)
+      min_word_width = min_word_width.max(line_width)
+      max_line_width = max_line_width.max(line_width)
+      lines.push(types::TextLine(line_text, line_width, line_height, baseline))
+    else
+      words = paragraph.split(" ")
+      space_width = metrics.space_advance * scale
+      mut current_text = ""
+      mut current_width: double = 0.0
+      mut word_index: size_t = 0
+      while word_index < #words
+        word = words[word_index]
+        word_width = measure_fragment_width(word, metrics, scale)
+        min_word_width = min_word_width.max(word_width)
+        if current_text.is_empty()
+          current_text = word
+          current_width = word_width
+        else if current_width + space_width + word_width <= request.max_width + 0.0001
+          current_text = "#{current_text} #{word}"
+          current_width = current_width + space_width + word_width
+        else
+          if request.max_lines > 0 and #lines + 1 >= request.max_lines
+            mut truncated = current_text
+            if request.ellipsis
+              truncated = ellipsize_with_metrics("#{current_text} #{word}", request.max_width, metrics, scale)
+            truncated_width = measure_fragment_width(truncated, metrics, scale)
+            lines.push(types::TextLine(truncated, truncated_width, line_height, baseline))
+            max_line_width = max_line_width.max(truncated_width)
+            current_text = ""
+            break
+          mut line_text = current_text
+          mut line_width = current_width
+          if request.ellipsis and line_width > request.max_width + 0.0001
+            line_text = ellipsize_with_metrics(current_text, request.max_width, metrics, scale)
+            line_width = measure_fragment_width(line_text, metrics, scale)
+          lines.push(types::TextLine(line_text, line_width, line_height, baseline))
+          max_line_width = max_line_width.max(line_width)
+          current_text = word
+          current_width = word_width
+        word_index = word_index + 1
+      if not current_text.is_empty()
+        mut final_text = current_text
+        mut final_width = current_width
+        if request.ellipsis and final_width > request.max_width + 0.0001
+          final_text = ellipsize_with_metrics(current_text, request.max_width, metrics, scale)
+          final_width = measure_fragment_width(final_text, metrics, scale)
+        lines.push(types::TextLine(final_text, final_width, line_height, baseline))
+        max_line_width = max_line_width.max(final_width)
+
+    if request.max_lines > 0 and #lines >= request.max_lines
+      break
+    paragraph_index = paragraph_index + 1
+  if #lines == 0
+    lines.push(types::TextLine("", 0.0, line_height, baseline))
+  total_height = ((#lines) as double) * line_height
+  types::TextLayout(lines, max_line_width, total_height, min_word_width, baseline)
+
+-- Explicit empty layout for a missing font when fallback is not enabled.
+missing_font_layout = (request: types::TextMeasureRequest) -> types::TextLayout
+  line_height = request.font_size.max(1.0)
+  baseline = line_height * 0.8
+  mut lines: vector<types::TextLine> = []
+  lines.push(types::TextLine("", 0.0, line_height, baseline))
+  types::TextLayout(lines, 0.0, line_height, 0.0, baseline)
+
+-- Measures one request against a metrics book. Missing fonts return an empty
+-- layout by default; set the book's fallback flag to explicitly opt into the
+-- monospaced approximation for unknown identifiers.
+measure_with_book = (request: types::TextMeasureRequest, book: FontMetricsBook) -> types::TextLayout
+  metrics_option = book.metrics_for(request.font_id)
+  if metrics_option.is_some()
+    return measure_with_font_metrics(request, metrics_option.value())
+  if book.fallback_enabled()
+    fallback = types::default_text_measurer()
+    return fallback.measure(request)
+  missing_font_layout(request)
+
+-- Builds a Tesela TextMeasurer that measures from the supplied metrics book.
+-- The function value captures the book by copy as read-only data.
+make_text_measurer = (book: FontMetricsBook) -> types::TextMeasurer
+  measure_function = (request: types::TextMeasureRequest) -> types::TextLayout
+    measure_with_book(request, book)
+  types::TextMeasurer(measure_function)

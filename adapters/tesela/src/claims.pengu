@@ -1,0 +1,101 @@
+-- Extraction of neutral Orquium UiClaims from a finished Tesela frame.
+--
+-- Every visible interactive, pointer-blocking or visibly backed node contributes
+-- a clipped PointerClaim. Focus and text-control membership are mapped to
+-- keyboard/text capture, modal overlays set the modal flag, and the layer keeps
+-- the focused control identifier and neutral cursor request.
+
+realm orquium_tesela
+
+invoke "std/string"
+invoke "orquium/src/lib" as orquium
+invoke "tesela/src/lib" as tesela
+invoke "tesela/src/types" as types
+
+-- Application policy for UI capture. Text control identifiers or prefixes mark
+-- widgets that edit text; `capture_keyboard_always` is useful for menu or form
+-- screens that should own the keyboard even before a widget receives focus.
+rune TeselaCapturePolicy
+  text_control_identifiers: vector<string>
+  text_control_prefixes: vector<string>
+  capture_keyboard_always: bool
+
+  constructor(capture_keyboard_always_flag: bool = false)
+    @text_control_identifiers = []
+    @text_control_prefixes = []
+    @capture_keyboard_always = capture_keyboard_always_flag
+
+enchanting TeselaCapturePolicy
+  mut register_text_control = (identifier: string) -> void
+    if not @text_control_identifiers.contains(identifier)
+      @text_control_identifiers.push(identifier)
+
+  mut register_text_prefix = (prefix: string) -> void
+    if not @text_control_prefixes.contains(prefix)
+      @text_control_prefixes.push(prefix)
+
+  mut clear = -> void
+    @text_control_identifiers.clear()
+    @text_control_prefixes.clear()
+
+-- Returns true when a focused node identifier belongs to a text control.
+policy_is_text_control = (policy: TeselaCapturePolicy, identifier: string) -> bool
+  if #identifier == 0
+    return false
+  if policy.text_control_identifiers.contains(identifier)
+    return true
+  mut index: size_t = size_t::from(0)
+  while index < #policy.text_control_prefixes
+    prefix = policy.text_control_prefixes[index]
+    if #prefix > 0 and identifier.starts_with(prefix)
+      return true
+    index = index + size_t::from(1)
+  false
+
+-- Maps a Tesela cursor hint to the neutral visibility/capture request. The
+-- detailed Tesela CursorKind is exposed through UiFrameResult for backends
+-- that can map cursor shapes.
+cursor_request_for_kind = (kind: types::CursorKind) -> orquium::CursorRequest
+  if kind.is_text() or kind.is_pointer()
+    return orquium::CursorRequest( true, false)
+  orquium::CursorRequest( true, false)
+
+-- Extracts a fresh UiClaims value from the finished Tesela context.
+-- `application_modal_active` lets the application declare modal ownership
+-- explicitly in addition to detected scrim/blocking overlays.
+extract_ui_claims = (context: tesela::InterfaceContext, policy: TeselaCapturePolicy, application_modal_active: bool) -> orquium::UiClaims
+  mut claims = orquium::UiClaims()
+  mut modal_detected: bool = application_modal_active
+
+  mut node_index: size_t = size_t::from(0)
+  while node_index < context.node_count()
+    node = context.node_at(node_index)
+    rectangle = node.final_rect()
+    clip = node.clip_rect
+    if node.is_overlay
+      if node.options.blocks_pointer or node.overlay_placement.scrim_color.is_some()
+        modal_detected = true
+    visible_interactive = node.is_visible() and rectangle.width > 0.0 and rectangle.height > 0.0
+    interactive = node.options.clickable or node.options.focusable or node.options.blocks_pointer
+    visibly_backed = node.style.background_color.is_some() or(node.style.border_color.is_some() and node.style.border_width > 0.0)
+    if visible_interactive and(interactive or visibly_backed)
+      mut clip_value: orquium::Rectangle? = none
+      if clip.width > 0.0 and clip.height > 0.0
+        clip_value = orquium::Rectangle(clip.x, clip.y, clip.width, clip.height)
+      claim_rectangle = orquium::Rectangle(rectangle.x, rectangle.y, rectangle.width, rectangle.height)
+      claims.add_pointer_region(orquium::PointerClaim(claim_rectangle, clip_value, node.style.z_index))
+    node_index = node_index + size_t::from(1)
+
+  focused_identifier = context.focused_id()
+  if #focused_identifier > 0
+    claims.set_focused_control(focused_identifier)
+  text_focused = policy_is_text_control(policy, focused_identifier)
+  if text_focused
+    claims.capture_text( true)
+    claims.capture_keyboard( true)
+  else if #focused_identifier > 0 or modal_detected or policy.capture_keyboard_always
+    claims.capture_keyboard( true)
+  if modal_detected
+    claims.set_modal( true)
+  claims.set_cursor_request(cursor_request_for_kind(context.cursor_kind()))
+  claims

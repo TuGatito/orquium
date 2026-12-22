@@ -1,0 +1,12 @@
+-- Test helper realm that reads Orquium color fields without importing the
+-- Tesela std/color type in the same realm.
+
+realm tesela_test_color_inspection
+
+invoke "orquium/src/lib" as orquium
+
+rectangle_alpha = (command: orquium::RectangleDrawCommand) -> double
+  command.color.alpha
+
+text_alpha = (command: orquium::TextDrawCommand) -> double
+  command.color.alpha

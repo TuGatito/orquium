@@ -295,6 +295,49 @@ pengu build examples/pong/smoke.pengu
 pengu audit
 ```
 
+## 3f. F5 Tesela integration tests (current)
+
+The pure bridge package lives in `adapters/tesela/` and has its own manifest,
+lock and test directory. All tests are headless:
+
+| File | Covers |
+|---|---|
+| `adapters/tesela/tests/text_measurement.test.pengu` | Synthetic font advances, line height/baseline, wrapping, multiline, ellipsis/max-lines, missing-font empty layout, explicit fallback and closure-backed Tesela `TextMeasurer` |
+| `adapters/tesela/tests/input_bridge.test.pengu` | Pointer/buttons/wheel/text/focus loss, double-click timing reset, keyboard modifiers/navigation, gamepad navigation |
+| `adapters/tesela/tests/claims_arbitration.test.pengu` | Clipped pointer claims, capture policy and focus, modal blocking with raw UI input, text character consumption, UI disappearance one-frame expiry, focus release |
+| `adapters/tesela/tests/render_bridge.test.pengu` | Render command translation for rectangles/borders/lines/text, opacity, scissor clip changes, image cover/stretch and skipped custom commands |
+| `adapters/tesela/tests/layer_and_intents.test.pengu` | Frame build lifecycle, press/release click arbitration, intent queued once at next frame, same-frame HUD state, focus-loss capture release, screen reset discards transients |
+
+Reference application executable and display smoke:
+
+```sh
+cd adapters/tesela/examples/app
+pengu install --frozen
+pengu build src/main.pengu
+pengu build src/smoke.pengu
+DISPLAY=:0 pengu run src/smoke.pengu
+```
+
+The raylib adapter smoke now also asserts that `extract_font_metrics` extracts
+real design units and glyph advances from the loaded default font.
+
+`adapters/tesela/examples/app/tests/reference_app_model.test.pengu` is a
+headless model test covering CRUD selection/update/create/delete intents,
+modal open/close/confirm, empty-name validation, versioned JSON save
+round-trip, play screen request, fixed play simulation and score update,
+theme toggle and quit intent. Run it with `pengu test tests` from
+`adapters/tesela/examples/app`.
+
+Adapter commands:
+
+```sh
+cd adapters/tesela
+pengu check src/lib.pengu
+pengu test tests
+pengu fmt --check src tests examples
+pengu audit
+```
+
 ## 4. Required commands at each phase gate
 
 ```sh
@@ -305,13 +348,19 @@ pengu doc --out /tmp/orquium-api
 pengu audit
 ```
 
-The adapter package has an additional gate:
+The adapter packages have additional gates:
 
 ```sh
 cd adapters/raylib
 pengu check src/lib.pengu
 pengu test tests
 pengu fmt --check src native tests examples
+pengu audit
+
+cd ../tesela
+pengu check src/lib.pengu
+pengu test tests
+pengu fmt --check src tests examples
 pengu audit
 ```
 

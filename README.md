@@ -10,7 +10,7 @@ as raylib can execute without leaking into gameplay code.
 
 ## Status
 
-F4 is implemented. The pure core provides entity identity, a generational
+F5 is implemented. The pure core provides entity identity, a generational
 registry, typed sparse-set component pools, command queues and event logs,
 deterministic seeded randomness, app-held diagnostics, deterministic
 fixed-step timing, 2D/3D math, neutral input snapshots and action maps, UI
@@ -19,9 +19,13 @@ command contracts and frame output. Reference scenes, Pong replay, an
 application screen state machine and versioned CRUD/save migration live in
 `examples/`. The `orquium-raylib` adapter package in `adapters/raylib/`
 executes the neutral contracts on a real window, 2D renderer, asset loader and
-audio device, and includes a playable raylib Pong example and display smoke
-test. Tesela UI integration, 3D execution and optional ergonomic/headless
-packages arrive in later phases. See `CHANGELOG.md`.
+audio device. The pure `orquium-tesela` bridge in `adapters/tesela/` provides
+InputSnapshot to FrameInput translation, UiClaims extraction, Tesela render to
+DrawList translation, a persistent UI layer with queued intents, and pure
+data-backed text metrics; its executable reference app combines Menu, Play
+HUD, Records CRUD/modal/save and Settings over raylib. 3D execution and
+optional ergonomic/headless packages arrive in later phases. See
+`CHANGELOG.md`.
 
 ## Principles
 
@@ -61,12 +65,14 @@ packages arrive in later phases. See `CHANGELOG.md`.
 | `orquium-kit` | pure PenguScript | Optional components, systems and convenience helpers |
 | `orquium-headless` | pure PenguScript | Scripted host for deterministic tests and automation |
 | `orquium-raylib` | C++-backed PenguScript | Window, GPU, audio and asset loading through raylib |
-| `orquium-tesela` | pure PenguScript | Tesela UI input arbitration and render translation |
+| `orquium-tesela` | pure PenguScript | Tesela UI input bridge, claims extraction, render translation, persistent layer and text metrics |
 
 The core package lives at the repository root and is always pure. The raylib
 adapter lives in `adapters/raylib/` as its own `kind = "cpp"` package with a
-pinned lock; the core never imports adapter code. Future adapters live in
-sibling directories or repositories with the same boundary.
+pinned lock; the pure Tesela integration lives in `adapters/tesela/` with its
+own lock and an executable reference app under `examples/app/`. The core never
+imports adapter code. Future adapters live in sibling directories or
+repositories with the same boundary.
 
 ## Repository layout
 
@@ -94,6 +100,7 @@ tests/spikes/         F0 viability programs kept as regression evidence
 docs/                 Contracts, language notes, decisions and test matrix
 benchmarks/           Benchmark programs, results and reporting rules
 adapters/raylib/      F4 C++-backed raylib host adapter, pure tests, Pong and smoke
+adapters/tesela/      F5 pure Tesela bridge, tests and cross-backend reference app
 ```
 
 ## Quick example
@@ -170,6 +177,22 @@ pengu audit
 DISPLAY=:0 pengu run examples/pong/smoke.pengu
 ```
 
+Tesela integration verification:
+
+```sh
+cd adapters/tesela
+pengu check src/lib.pengu
+pengu test tests
+pengu fmt --check src tests examples
+pengu audit
+cd examples/app
+pengu test tests
+pengu build src/main.pengu
+pengu build src/smoke.pengu
+# with a display:
+DISPLAY=:0 pengu run src/smoke.pengu
+```
+
 Individual test programs can be run directly, for example
 `pengu run tests/frame_order.test.pengu`. Benchmarks:
 
@@ -205,6 +228,9 @@ pengu run benchmarks/scene_loop.pengu
   [assets](adapters/raylib/docs/ASSETS.md) and
   [native boundary](adapters/raylib/docs/NATIVE_BOUNDARY.md) — F4 host adapter,
   Pong example and display smoke test.
+- [UI integration](docs/UI.md) and [Tesela adapter](adapters/tesela/README.md) —
+  F5 input bridge, claims lifecycle, render translation, text metrics and
+  reference application.
 
 ## License
 

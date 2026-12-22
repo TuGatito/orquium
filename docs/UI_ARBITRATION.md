@@ -184,3 +184,13 @@ The `orquium-tesela` package (F5) is responsible for:
 The core remains free of Tesela imports. Headless tests use synthetic
 `UiClaims` and scripted snapshots, as shown in `tests/input_gate.test.pengu`
 and `tests/frame_order.test.pengu`.
+
+## 9. F5 implementation status
+
+The pure `orquium-tesela` package implements the integration responsibilities
+listed above. Tesela's immediate-mode interaction computes clicks in
+`finish_frame()`, so the persistent UI layer exposes the clicked result on the
+next widget declaration, queues an intent once, and drains it at the next
+frame start. The bridge extracts pointer regions with clips and layers, focus
+and text capture policy, modal overlays, and cursor metadata. See
+[UI.md](UI.md) and `adapters/tesela/README.md`.
