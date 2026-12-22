@@ -23,24 +23,26 @@ screen rule is visible. No hidden engine or runtime registry is involved.
 The three visible input/screen rules are: Space toggles Menu/Play, WASD or
 arrows move in Play, and Escape/window close is handled by the host backend.
 
-## Run over raylib
+## Run the flat examples over raylib
 
-The executable example lives at
-`adapters/raylib/examples/quickstart/`:
+The repository ships four minimal executables in `examples/`, all importing
+only Orquium plus the adapter sources (never raylib directly):
 
 ```sh
-cd adapters/raylib/examples/quickstart
+cd examples
 pengu install --frozen
-pengu build src/main.pengu
-DISPLAY=:0 pengu run src/main.pengu
-# bounded display smoke:
-DISPLAY=:0 pengu run src/smoke.pengu
+pengu build hello_world.pengu
+pengu build ui_counter.pengu
+pengu build platformer_2d.pengu
+pengu build first_person_3d.pengu
+DISPLAY=:0 pengu run hello_world.pengu
 ```
 
-Controls: A/D or Left/Right and W/S or Up/Down move in Play, Space toggles
-Menu/Play, Escape closes. The smoke test loads `assets/player.png` through
-`AssetTable`, runs four frames and asserts the texture is ready, neutral draw
-commands are produced and zero supported commands are skipped.
+Controls: Escape quits `hello_world.pengu`; `ui_counter.pengu` increments with
+a Tesela button; `platformer_2d.pengu` moves with A/D or Left/Right and jumps
+with Space/W/Up; `first_person_3d.pengu` moves with WASD and looks with the
+mouse. No external textures, models, fonts or audio files are needed. See
+`examples/README.md` for details.
 
 ## Test without a window
 
@@ -73,8 +75,10 @@ toggle, neutral draw extraction and frame recording without opening a window.
 
 ## Start a new project
 
-Copy `templates/game/` or use it as a structural reference. See
-[templates/game/README.md](../templates/game/README.md) for the package
-manifest, backend main, scene, centralized cleanup, commands and frame loop.
-There is no runtime generator: copying the directory and updating the pinned
-dependency/adapter path is intentional and inspectable.
+There is no runtime generator or project template yet; a separate template
+project is intentionally deferred until the library stabilizes. Use the four
+flat examples in `examples/` as minimal references for manifests, backend
+entry points, scene ownership and the frame loop. The package manifest in
+`examples/pengu.toml` shows how to pin `orquium`, `raylib` and `tesela` while
+importing the in-repository adapters; a downstream project should replace
+those relative adapter imports with its own pinned adapter packages.

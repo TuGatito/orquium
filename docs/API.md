@@ -16,94 +16,6 @@ comentarios al inicio de cada archivo se usa como resumen del módulo.
 Todo símbolo de nivel superior es público; el prefijo `_` es solo una
 convención.
 
-## `adapters/raylib/examples/pong/main.pengu`
-
-Orquium Pong over raylib. Run from the adapter package directory: pengu run examples/pong/main.pengu
-
-### Constantes y estado
-
-- const texture_key
-- const sound_key
-
-### Funciones
-
-- direction_from_input(snapshot: orquium::InputSnapshot, negative_key: orquium::Key, positive_key: orquium::Key) -> int
-- run_pong_session_with(window: penguray::Window, device: penguray::AudioDevice, maximum_frames: int) -> void
-- run_pong_session(maximum_frames: int) -> void
-- main() -> void
-
-## `adapters/raylib/examples/pong/smoke.pengu`
-
-Display smoke test for the raylib adapter. Opens a real window and audio device, loads one valid texture and sound, reports one missing texture as a value error, validates release/ack and runs three Pong frames. Run manually when a display is available: pengu run examples/pong/smoke.pengu
-
-### Funciones
-
-- smoke_assets(window: penguray::Window, device: penguray::AudioDevice) -> void
-- smoke_assets_device(window: penguray::Window, device: penguray::AudioDevice) -> void
-- main() -> void
-
-## `adapters/raylib/examples/quickstart/src/main.pengu`
-
-Executable quick-start example entry point. Run from the quickstart package directory with a display available: pengu run src/main.pengu Space toggles Menu/Play, WASD or arrows move in Play, Escape closes.
-
-### Funciones
-
-- main() -> void
-
-## `adapters/raylib/examples/quickstart/src/quickstart_app.pengu`
-
-Quick-start example application over raylib. Uses the explicit kit scene from packages/kit and the public raylib adapter. A/D or arrows move in Play, Space toggles Menu/Play, Escape closes.
-
-Realm: `orquium_quickstart_example`.
-
-### Funciones
-
-- quickstart_summary_text(summary: QuickstartRunSummary) -> string
-- run_quickstart_session(maximum_frames: int) -> QuickstartRunSummary
-- main() -> void
-
-### Runes
-
-- `rune QuickstartRunSummary` — campos: `frames: int`, `draw_commands: size_t`, `skipped_draw_commands: int`, `screen_code: int`, `player_x: double`, `texture_ready: bool`; constructor `QuickstartRunSummary()`
-
-## `adapters/raylib/examples/quickstart/src/smoke.pengu`
-
-Bounded display smoke test for the quick-start example. Run from adapters/raylib/examples/quickstart with a display available: pengu run src/smoke.pengu
-
-### Funciones
-
-- main() -> void
-
-## `adapters/raylib/examples/vertical_3d/src/main.pengu`
-
-### Funciones
-
-- main() -> void
-
-## `adapters/raylib/examples/vertical_3d/src/smoke.pengu`
-
-Display smoke test for the vertical 3D example. Run from the vertical_3d package directory with a display available: pengu run src/smoke.pengu Verifies real 3D asset loads, sprites/mesh/material/shader/spatial audio execution and that no supported 3D or UI command is skipped.
-
-### Funciones
-
-- main() -> void
-
-## `adapters/raylib/examples/vertical_3d/src/vertical_app.pengu`
-
-Vertical 3D example application over the raylib adapter and Tesela HUD. Demonstrates an orbit 3D scene with lit primitive meshes, instancing, two lights, a spatial audio emitter, the portable material capability contract and a Tesela immediate-mode HUD whose quit intent is applied next frame.
-
-Realm: `orquium_vertical_3d_example`.
-
-### Funciones
-
-- vertical_3d_summary_text(summary: Vertical3DRunSummary) -> string
-- build_vertical_3d_hud(mut layer: ui_bridge::TeselaUiLayer, summary: Vertical3DRunSummary, orbit_radius: double) -> void
-- run_vertical_3d_session(maximum_frames: int) -> Vertical3DRunSummary
-
-### Runes
-
-- `rune Vertical3DRunSummary` — campos: `frames: int`, `skipped_draw_commands: int`, `skipped_audio_commands: int`, `spatial_sound_commands: int`, `ui_render_commands: size_t`, `ui_intents_processed: int`, `meshes_ready: bool`, `materials_ready: bool`, `sound_ready: bool`, `shader_ready: bool`; constructor `Vertical3DRunSummary()`
-
 ## `adapters/raylib/native/assets_host.pengu`
 
 Asset loading, completion reporting, deferred release and text metrics. raylib loads assets synchronously on the main thread. The adapter reports values as AssetLoadCompletion records; the application applies them to the authoritative AssetTable on the next frame's stage 2. Release is deferred: the adapter frees backend resources after presentation and acknowledges the release in the AssetTable. Errors are values, never panics.
@@ -311,43 +223,6 @@ Realm: `orquium_raylib`.
 
 - `enchanting DrawInspection` — `mut record_supported() -> void`, `mut record_skipped_asset() -> void`, `mut record_unsupported_3d() -> void`, `mut record_malformed() -> void`, `mut record_supported_3d() -> void`, `mut record_capability_rejected() -> void`
 
-## `adapters/tesela/examples/app/src/main.pengu`
-
-### Funciones
-
-- main() -> void
-
-## `adapters/tesela/examples/app/src/reference_app.pengu`
-
-Reference application with Tesela UI over the Orquium raylib adapter. Screens: Menu, Play (simulation + HUD), Records (CRUD form/list + modal + versioned JSON save) and Settings. UI intents are queued by widgets and applied at the next frame start; UI claims gate gameplay input through the previous-frame UiClaims contract.
-
-Realm: `orquium_tesela_reference`.
-
-### Funciones
-
-- create_reference_app_state() -> ReferenceAppState
-- screen_key(screen_code: int) -> string
-- reset_record_form(mut state: ReferenceAppState) -> void
-- process_reference_intents(mut state: ReferenceAppState, intents: vector<ui_bridge::UiIntent>) -> void
-- simulate_reference_play(mut state: ReferenceAppState, gameplay_input: orquium::InputSnapshot, frame_delta_seconds: double) -> void
-- build_reference_world(mut draw_list: orquium::DrawList, state: ReferenceAppState, viewport: types::Dimensions) -> void
-- build_menu_screen(mut state: ReferenceAppState, mut layer: ui_bridge::TeselaUiLayer) -> void
-- build_play_screen(mut state: ReferenceAppState, mut layer: ui_bridge::TeselaUiLayer) -> void
-- build_records_screen(mut state: ReferenceAppState, mut layer: ui_bridge::TeselaUiLayer) -> void
-- build_settings_screen(mut state: ReferenceAppState, mut layer: ui_bridge::TeselaUiLayer) -> void
-- build_reference_ui(mut state: ReferenceAppState, mut layer: ui_bridge::TeselaUiLayer) -> void
-- run_reference_app(maximum_frames: int) -> string
-
-### Runes
-
-- `rune ReferenceAppState` — campos: `screen_code: int`, `pending_screen_code: int`, `quit_requested: bool`, `modal_open: bool`, `document: save_model::WorldDocument`, `next_record_id: int`, `selected_id: int`, `record_name: text_input_widget::TextInputState`, `record_level: number_input_widget::NumberInputState`, `record_enabled: bool`, `save_status: string`, `saved_text: string`, `master_volume: double`, `dark_theme: bool`, `game_time: double`, `game_score: int`, `click_bonus: int`, `orb_position: double`, `clock: orquium::FixedClock`; constructor `ReferenceAppState()`
-
-## `adapters/tesela/examples/app/src/smoke.pengu`
-
-### Funciones
-
-- main() -> void
-
 ## `adapters/tesela/src/claims.pengu`
 
 Extraction of neutral Orquium UiClaims from a finished Tesela frame. Every visible interactive, pointer-blocking or visibly backed node contributes a clipped PointerClaim. Focus and text-control membership are mapped to keyboard/text capture, modal overlays set the modal flag, and the layer keeps the focused control identifier and neutral cursor request.
@@ -548,136 +423,62 @@ Realm: `benchmark_support`.
 
 - report_metric(label: string, operation_count: size_t, samples: vector<int64_t>) -> void
 
-## `examples/application/application.pengu`
+## `examples/first_person_3d.pengu`
 
-Pure reference application state machine. The application owns every screen explicitly. Screen is a unit omen used for readable API queries, while the stored screen code keeps the rune default-constructible. Pausing keeps the PlaySession intact, transitions stop remaining fixed steps and apply at a frame boundary, and every transition resets the fixed clock.
+Minimal first-person 3D walkthrough with procedural raylib primitives. WASD moves, the mouse looks around, and Escape quits. The scene uses only a primitive cube, a primitive plane and portable material tiers, so no external assets are required.
 
-Realm: `orquium_application`.
+### Constantes y estado
 
-### Funciones
-
-- create_application() -> Application
-- screen_of(application: Application) -> Screen
-- screen_name_of(application: Application) -> string
-- application_is_loading(application: Application) -> bool
-- application_is_menu(application: Application) -> bool
-- application_is_play(application: Application) -> bool
-- application_is_pause(application: Application) -> bool
-- application_is_editor(application: Application) -> bool
-- play_ticks_of(application: Application) -> int64_t
-- play_score_of(application: Application) -> int
-- play_paddle_position_of(application: Application) -> double
-- enqueue_intent(mut application: Application, intent: AppIntent) -> void
-- request_screen_transition(mut application: Application, requested_code: int) -> void
-- apply_pending_transition(mut application: Application) -> void
-- apply_app_intents(mut application: Application, budget: int) -> int
-- simulate_play_fixed_step(mut application: Application, input_direction: int) -> void
-- run_application_frame(mut application: Application, delta_seconds: double, input_direction: int) -> AppFrameReport
-
-### Runes
-
-- `rune PlaySession` — campos: `ticks: int64_t`, `score: int`, `paddle_position: double`; constructor `PlaySession()`
-- `rune AppFrameReport` — campos: `screen_name: string`, `fixed_steps_run: int`, `play_ticks: int64_t`, `clock_completed_steps: int64_t`, `total_transitions: int64_t`, `quit_requested: bool`; constructor `AppFrameReport()`
-- `rune Application` — campos: `screen_code: int`, `pending_transition: bool`, `pending_screen_code: int`, `session: PlaySession`, `clock: orquium::FixedClock`, `intents: orquium::Queue<AppIntent>`, `diagnostics: orquium::Diagnostics`, `launch_count: int`, `total_frames: int64_t`, `total_fixed_steps: int64_t`, `best_score: int`, `pause_after_ticks: int64_t`, `quit_requested: bool`; constructor `Application()`
-
-### Omens
-
-- `omen Screen` — Loading; Menu; Play; Pause; Editor
-- `omen AppIntent` — CompleteLoading; StartGame; PauseGame; ResumeGame; OpenEditor; ReturnToMenu; RecordScore(int); Quit
-
-## `examples/crud/save_model.pengu`
-
-Pure headless CRUD and versioned save reference. Runtime scenes hold sparse-set pools and opaque handles that must never be serialized. This example keeps a separate plain-data document, edits it through CRUD functions, validates it, encodes it as versioned JSON and migrates older version-1 saves into the current version-2 shape.
-
-Realm: `orquium_crud`.
+- const player_eye_height: double
+- const player_speed_units_per_second: double
+- const mouse_look_sensitivity: double
 
 ### Funciones
 
-- create_document(initial_wallet: int) -> WorldDocument
-- find_building_index(document: WorldDocument, record_id: int) -> int
-- find_building(document: WorldDocument, record_id: int) -> BuildingRecord?
-- create_building(mut document: WorldDocument, record: BuildingRecord) -> bool
-- update_building(mut document: WorldDocument, record: BuildingRecord) -> bool
-- delete_building(mut document: WorldDocument, record_id: int) -> bool
-- select_building(mut document: WorldDocument, record_id: int) -> bool
-- validate_document(document: WorldDocument) -> string
-- encode_document(document: WorldDocument) -> string
-- make_load_failure(message: string) -> SaveLoadResult
-- read_int_field(value: json::Value, key: string) -> int?
-- read_double_field(value: json::Value, key: string) -> double?
-- read_text_field(value: json::Value, key: string) -> string?
-- read_bool_field(value: json::Value, key: string) -> bool?
-- decode_version_two(root: json::Value) -> SaveLoadResult
-- decode_version_one(root: json::Value) -> SaveLoadResult
-- load_document_text(save_text: string) -> SaveLoadResult
+- forward_vector(yaw: double, pitch: double) -> orquium::Vector3
+- main() -> void
 
 ### Runes
 
-- `rune BuildingRecord` — campos: `id: int`, `name: string`, `x: double`, `y: double`, `level: int`, `enabled: bool`; constructor `BuildingRecord(record_id: int = 0, record_name: string = "", position_x: double = 0.0, position_y: double = 0.0, record_level: int = 1, is_enabled: bool = true)`
-- `rune WorldDocument` — campos: `schema_version: int`, `wallet: int`, `selected_id: int`, `buildings: vector<BuildingRecord>`; constructor `WorldDocument()`
-- `rune SaveLoadResult` — campos: `succeeded: bool`, `error_message: string`, `document: WorldDocument`; constructor `SaveLoadResult()`
+- `rune WorldCube` — campos: `position: orquium::Vector3`, `scale: orquium::Vector3`, `use_accent_material: bool`; constructor `WorldCube(cube_position: orquium::Vector3 = …, cube_scale: orquium::Vector3 = …, accent: bool = false)`
 
-## `examples/pong/pong_scene.pengu`
+## `examples/hello_world.pengu`
 
-Pure headless Pong reference scene. The example demonstrates explicit scene state, sparse-set component pools, queued commands, double-buffered events, direct systems with a visible call order, a scene validator and deterministic replay. It never touches a window, clock or device; hosts supply fixed deltas and input frames.
-
-Realm: `orquium_pong`.
+Minimal window, background, text and Escape-to-quit example. Run from this directory with a display available: pengu run hello_world.pengu
 
 ### Funciones
 
-- despawn_pong_entity(mut scene: PongScene, entity: orquium::EntityId) -> bool
-- spawn_pong_paddle(mut scene: PongScene, side: int, initial_y: double) -> orquium::EntityId?
-- spawn_pong_ball(mut scene: PongScene, x_position: double, y_position: double, velocity_x: double, velocity_y: double) -> orquium::EntityId?
-- create_pong_scene(seed_value: int64_t) -> PongScene
-- find_pong_ball(scene: PongScene) -> orquium::EntityId?
-- find_pong_paddle(scene: PongScene, side: int) -> orquium::EntityId?
-- apply_pong_commands(mut scene: PongScene, budget: int) -> int
-- pong_input_system(mut scene: PongScene, input_frame: PongInputFrame) -> void
-- pong_movement_system(mut scene: PongScene, delta_seconds: double) -> void
-- pong_scoring_system(mut scene: PongScene) -> void
-- pong_render_system(mut scene: PongScene) -> void
-- publish_pong_events(mut scene: PongScene) -> void
-- step_pong_scene(mut scene: PongScene, input_frame: PongInputFrame, delta_seconds: double, command_budget: int) -> void
-- validate_pong_scene(mut scene: PongScene) -> bool
-- capture_pong_snapshot(scene: PongScene) -> PongSnapshot
-- run_pong_replay(seed_value: int64_t, step_count: int) -> PongSnapshot
+- main() -> void
 
-### Runes
+## `examples/platformer_2d.pengu`
 
-- `rune PongPosition` — campos: `x: double`, `y: double`; constructor `PongPosition(initial_x: double = 0.0, initial_y: double = 0.0)`
-- `rune PongVelocity` — campos: `x: double`, `y: double`; constructor `PongVelocity(initial_x: double = 0.0, initial_y: double = 0.0)`
-- `rune PongCollider` — campos: `half_width: double`, `half_height: double`; constructor `PongCollider(width_half: double = 0.0, height_half: double = 0.0)`
-- `rune PongPaddle` — campos: `side: int`; constructor `PongPaddle(paddle_side: int = 0)`
-- `rune PongBall` — campos: `radius: double`; constructor `PongBall(ball_radius: double = 0.0)`
-- `rune PongScore` — campos: `left: int`, `right: int`; constructor `PongScore(left_score: int = 0, right_score: int = 0)`
-- `rune PongInputFrame` — campos: `left_direction: int`, `right_direction: int`; constructor `PongInputFrame(left_value: int = 0, right_value: int = 0)`
-- `rune PongSnapshot` — campos: `left_score: int`, `right_score: int`, `ball_x: double`, `ball_y: double`, `ball_velocity_x: double`, `ball_velocity_y: double`, `left_paddle_y: double`, `right_paddle_y: double`, `alive_entity_count: size_t`, `event_count: size_t`, `draw_command_count: size_t`; constructor `PongSnapshot()`
-- `rune PongScene` — campos: `registry: orquium::EntityRegistry`, `positions: orquium::Pool<PongPosition>`, `velocities: orquium::Pool<PongVelocity>`, `colliders: orquium::Pool<PongCollider>`, `paddles: orquium::Pool<PongPaddle>`, `balls: orquium::Pool<PongBall>`, `commands: orquium::Queue<PongCommand>`, `events: orquium::EventLog<PongEvent>`, `draw_list: orquium::DrawList`, `rng: orquium::Rng`, `diagnostics: orquium::Diagnostics`, `score: PongScore`, `field_width: double`, `field_height: double`, `paddle_speed: double`, `ball_speed: double`, `paddle_half_width: double`, `paddle_half_height: double`, `ball_radius: double`; constructor `PongScene(seed_value: int64_t = …)`
+Minimal 2D rectangle platformer using Orquium ECS pools and raylib. A/D or Left/Right move, Space/W/Up jump, Escape quits. The moving player is a plain colored rectangle with position and velocity components; platforms are static rectangles resolved with simple top-surface collision.
 
-### Omens
+### Constantes y estado
 
-- `omen PongCommand` — SpawnBall; SpawnPaddle(int, double); SetPaddleVelocity(orquium::EntityId, double); Despawn(orquium::EntityId); ResetBall
-- `omen PongEvent` — BallHitWall(orquium::EntityId); BallHitPaddle(orquium::EntityId, int); PointScored(int); EntitySpawned(orquium::EntityId); EntityDespawned(orquium::EntityId)
-
-## `examples/vertical_3d/vertical_3d_scene.pengu`
-
-Pure headless vertical 3D example scene. The scene owns a small orbit camera, a stylized campfire courtyard built from cube, sphere and plane meshes, two lights, a material library and a spatial audio emitter. It produces only neutral DrawList and AudioFrame values so the same scene runs under the raylib adapter or any headless test.
-
-Realm: `orquium_vertical_3d`.
+- const player_width: double
+- const player_height: double
+- const gravity_units_per_second_squared: double
+- const move_speed_units_per_second: double
+- const jump_speed_units_per_second: double
+- const ground_y: double
 
 ### Funciones
 
-- create_vertical_3d_state() -> Vertical3DState
-- advance_vertical_3d_state(mut state: Vertical3DState, delta_seconds: double, orbit_input: double, zoom_input: double) -> void
-- vertical_3d_camera(state: Vertical3DState) -> orquium::Camera3D
-- vertical_3d_torch_position(state: Vertical3DState) -> orquium::Vector3
-- configure_vertical_3d_materials(mut library: orquium::MaterialLibrary, floor_material: orquium::MaterialHandle, cube_material: orquium::MaterialHandle, sphere_material: orquium::MaterialHandle, glass_material: orquium::MaterialHandle) -> void
-- build_vertical_3d_draw_list(mut draw_list: orquium::DrawList, state: Vertical3DState, cube_mesh: orquium::MeshHandle, sphere_mesh: orquium::MeshHandle, plane_mesh: orquium::MeshHandle, floor_material: orquium::MaterialHandle, cube_material: orquium::MaterialHandle, sphere_material: orquium::MaterialHandle, glass_material: orquium::MaterialHandle, viewport_width: double, viewport_height: double) -> void
-- emit_vertical_3d_audio(mut audio_frame: orquium::AudioFrame, state: Vertical3DState, torch_sound: orquium::SoundHandle) -> void
+- main() -> void
 
 ### Runes
 
-- `rune Vertical3DState` — campos: `elapsed_seconds: double`, `orbit_angle_radians: double`, `orbit_radius: double`, `camera_height: double`, `orbit_speed: double`, `torch_intensity: double`, `torch_phase: double`; constructor `Vertical3DState(elapsed: double = 0.0, angle: double = 0.55, radius: double = 6.5, height: double = 3.2, speed: double = 0.28, intensity: double = 1.6, phase: double = 0.0)`
+- `rune Platform` — campos: `x: double`, `y: double`, `width: double`, `height: double`; constructor `Platform(platform_x: double = 0.0, platform_y: double = 0.0, platform_width: double = 0.0, platform_height: double = 20.0)`
+
+## `examples/ui_counter.pengu`
+
+Tesela immediate-mode UI over the Orquium raylib adapter. Demonstrates the claims/intents contract and the UI render bridge with a single centered counter and an Increment button.
+
+### Funciones
+
+- build_counter_screen(count: int, mut layer: ui_bridge::TeselaUiLayer) -> void
+- main() -> void
 
 ## `packages/headless/src/hashing.pengu`
 
@@ -1399,40 +1200,6 @@ Realm: `orquium`.
 - `enchanting PointerClaim` — `contains(position: Vector2) -> bool`
 - `enchanting UiClaims` — `mut clear() -> void`, `mut add_pointer_region(region: PointerClaim) -> void`, `mut capture_keyboard(captured: bool) -> void`, `mut capture_text(captured: bool) -> void`, `mut set_modal(modal: bool) -> void`, `mut set_focused_control(control_id: string) -> void`, `mut clear_focus() -> void`, `mut set_cursor_request(request: CursorRequest) -> void`, `pointer_region_count() -> size_t`, `pointer_region_at(index: size_t) -> PointerClaim?`, `pointer_claimed(position: Vector2) -> bool`, `keyboard_claimed() -> bool`, `text_claimed() -> bool`, `keyboard_captured() -> bool`, `text_captured() -> bool`, `is_modal() -> bool`, `focused_control() -> string`, `has_focus() -> bool`, `cursor_requested() -> CursorRequest`
 
-## `templates/game/src/game_scene.pengu`
-
-Template scene: explicit pools, queued commands, centralized cleanup, deterministic fixed-step systems and neutral draw extraction.
-
-Realm: `orquium_game_template`.
-
-### Funciones
-
-- create_game_scene() -> GameScene
-- spawn_player(mut scene: GameScene) -> orquium::EntityId?
-- despawn_entity(mut scene: GameScene, entity: orquium::EntityId) -> bool
-- apply_commands(mut scene: GameScene, maximum_commands: int) -> int
-- apply_movement_system(mut scene: GameScene, input: orquium::InputSnapshot, delta_seconds: double) -> void
-- step_scene(mut scene: GameScene, input: orquium::InputSnapshot, delta_seconds: double) -> void
-- render_scene(mut scene: GameScene) -> void
-
-### Runes
-
-- `rune PlayerTag` — campos: `speed: double`; constructor `PlayerTag(speed_units_per_second: double = 220.0)`
-- `rune GameScene` — campos: `registry: orquium::EntityRegistry`, `transforms: orquium::Pool<orquium::Transform2D>`, `players: orquium::Pool<PlayerTag>`, `commands: orquium::Queue<GameCommand>`, `draw_commands: orquium::DrawList`; constructor `GameScene()`
-
-### Omens
-
-- `omen GameCommand` — SpawnPlayer; ResetScene; Despawn(orquium::EntityId)
-
-## `templates/game/src/main.pengu`
-
-Backend main for the project template over raylib. Copy the template directory, keep src/game_scene.pengu backend-neutral, and replace this file's window/title/asset flow for your project. In this repository the raylib adapter is imported relatively; when copying outside the repository add or point to the orquium-raylib package instead.
-
-### Funciones
-
-- run_template_session(maximum_frames: int) -> void
-- main() -> void
-
 ## `tests/spikes/support/application/application.pengu`
 
 Spike support: application rune with persistent state, a screen marker omen and an explicit play scene. Screen changes never own the mutable scene.
@@ -1572,3 +1339,134 @@ Realm: `orquium_test_host`.
 
 - `enchanting FrameRecorder` — `mut record(output: orquium::FrameOutput) -> void`, `frame_count() -> size_t`, `frame_at(index: size_t) -> orquium::FrameOutput?`, `mut clear() -> void`
 - `enchanting ScriptedInput` — `mut add_snapshot(snapshot: orquium::InputSnapshot) -> void`, `snapshot_count() -> size_t`, `snapshot_at(index: size_t) -> orquium::InputSnapshot?`, `mut clear() -> void`
+
+## `tests/support/reference/application.pengu`
+
+Pure reference application state machine. The application owns every screen explicitly. Screen is a unit omen used for readable API queries, while the stored screen code keeps the rune default-constructible. Pausing keeps the PlaySession intact, transitions stop remaining fixed steps and apply at a frame boundary, and every transition resets the fixed clock.
+
+Realm: `orquium_application`.
+
+### Funciones
+
+- create_application() -> Application
+- screen_of(application: Application) -> Screen
+- screen_name_of(application: Application) -> string
+- application_is_loading(application: Application) -> bool
+- application_is_menu(application: Application) -> bool
+- application_is_play(application: Application) -> bool
+- application_is_pause(application: Application) -> bool
+- application_is_editor(application: Application) -> bool
+- play_ticks_of(application: Application) -> int64_t
+- play_score_of(application: Application) -> int
+- play_paddle_position_of(application: Application) -> double
+- enqueue_intent(mut application: Application, intent: AppIntent) -> void
+- request_screen_transition(mut application: Application, requested_code: int) -> void
+- apply_pending_transition(mut application: Application) -> void
+- apply_app_intents(mut application: Application, budget: int) -> int
+- simulate_play_fixed_step(mut application: Application, input_direction: int) -> void
+- run_application_frame(mut application: Application, delta_seconds: double, input_direction: int) -> AppFrameReport
+
+### Runes
+
+- `rune PlaySession` — campos: `ticks: int64_t`, `score: int`, `paddle_position: double`; constructor `PlaySession()`
+- `rune AppFrameReport` — campos: `screen_name: string`, `fixed_steps_run: int`, `play_ticks: int64_t`, `clock_completed_steps: int64_t`, `total_transitions: int64_t`, `quit_requested: bool`; constructor `AppFrameReport()`
+- `rune Application` — campos: `screen_code: int`, `pending_transition: bool`, `pending_screen_code: int`, `session: PlaySession`, `clock: orquium::FixedClock`, `intents: orquium::Queue<AppIntent>`, `diagnostics: orquium::Diagnostics`, `launch_count: int`, `total_frames: int64_t`, `total_fixed_steps: int64_t`, `best_score: int`, `pause_after_ticks: int64_t`, `quit_requested: bool`; constructor `Application()`
+
+### Omens
+
+- `omen Screen` — Loading; Menu; Play; Pause; Editor
+- `omen AppIntent` — CompleteLoading; StartGame; PauseGame; ResumeGame; OpenEditor; ReturnToMenu; RecordScore(int); Quit
+
+## `tests/support/reference/pong_scene.pengu`
+
+Pure headless Pong reference scene. The example demonstrates explicit scene state, sparse-set component pools, queued commands, double-buffered events, direct systems with a visible call order, a scene validator and deterministic replay. It never touches a window, clock or device; hosts supply fixed deltas and input frames.
+
+Realm: `orquium_pong`.
+
+### Funciones
+
+- despawn_pong_entity(mut scene: PongScene, entity: orquium::EntityId) -> bool
+- spawn_pong_paddle(mut scene: PongScene, side: int, initial_y: double) -> orquium::EntityId?
+- spawn_pong_ball(mut scene: PongScene, x_position: double, y_position: double, velocity_x: double, velocity_y: double) -> orquium::EntityId?
+- create_pong_scene(seed_value: int64_t) -> PongScene
+- find_pong_ball(scene: PongScene) -> orquium::EntityId?
+- find_pong_paddle(scene: PongScene, side: int) -> orquium::EntityId?
+- apply_pong_commands(mut scene: PongScene, budget: int) -> int
+- pong_input_system(mut scene: PongScene, input_frame: PongInputFrame) -> void
+- pong_movement_system(mut scene: PongScene, delta_seconds: double) -> void
+- pong_scoring_system(mut scene: PongScene) -> void
+- pong_render_system(mut scene: PongScene) -> void
+- publish_pong_events(mut scene: PongScene) -> void
+- step_pong_scene(mut scene: PongScene, input_frame: PongInputFrame, delta_seconds: double, command_budget: int) -> void
+- validate_pong_scene(mut scene: PongScene) -> bool
+- capture_pong_snapshot(scene: PongScene) -> PongSnapshot
+- run_pong_replay(seed_value: int64_t, step_count: int) -> PongSnapshot
+
+### Runes
+
+- `rune PongPosition` — campos: `x: double`, `y: double`; constructor `PongPosition(initial_x: double = 0.0, initial_y: double = 0.0)`
+- `rune PongVelocity` — campos: `x: double`, `y: double`; constructor `PongVelocity(initial_x: double = 0.0, initial_y: double = 0.0)`
+- `rune PongCollider` — campos: `half_width: double`, `half_height: double`; constructor `PongCollider(width_half: double = 0.0, height_half: double = 0.0)`
+- `rune PongPaddle` — campos: `side: int`; constructor `PongPaddle(paddle_side: int = 0)`
+- `rune PongBall` — campos: `radius: double`; constructor `PongBall(ball_radius: double = 0.0)`
+- `rune PongScore` — campos: `left: int`, `right: int`; constructor `PongScore(left_score: int = 0, right_score: int = 0)`
+- `rune PongInputFrame` — campos: `left_direction: int`, `right_direction: int`; constructor `PongInputFrame(left_value: int = 0, right_value: int = 0)`
+- `rune PongSnapshot` — campos: `left_score: int`, `right_score: int`, `ball_x: double`, `ball_y: double`, `ball_velocity_x: double`, `ball_velocity_y: double`, `left_paddle_y: double`, `right_paddle_y: double`, `alive_entity_count: size_t`, `event_count: size_t`, `draw_command_count: size_t`; constructor `PongSnapshot()`
+- `rune PongScene` — campos: `registry: orquium::EntityRegistry`, `positions: orquium::Pool<PongPosition>`, `velocities: orquium::Pool<PongVelocity>`, `colliders: orquium::Pool<PongCollider>`, `paddles: orquium::Pool<PongPaddle>`, `balls: orquium::Pool<PongBall>`, `commands: orquium::Queue<PongCommand>`, `events: orquium::EventLog<PongEvent>`, `draw_list: orquium::DrawList`, `rng: orquium::Rng`, `diagnostics: orquium::Diagnostics`, `score: PongScore`, `field_width: double`, `field_height: double`, `paddle_speed: double`, `ball_speed: double`, `paddle_half_width: double`, `paddle_half_height: double`, `ball_radius: double`; constructor `PongScene(seed_value: int64_t = …)`
+
+### Omens
+
+- `omen PongCommand` — SpawnBall; SpawnPaddle(int, double); SetPaddleVelocity(orquium::EntityId, double); Despawn(orquium::EntityId); ResetBall
+- `omen PongEvent` — BallHitWall(orquium::EntityId); BallHitPaddle(orquium::EntityId, int); PointScored(int); EntitySpawned(orquium::EntityId); EntityDespawned(orquium::EntityId)
+
+## `tests/support/reference/save_model.pengu`
+
+Pure headless CRUD and versioned save reference. Runtime scenes hold sparse-set pools and opaque handles that must never be serialized. This example keeps a separate plain-data document, edits it through CRUD functions, validates it, encodes it as versioned JSON and migrates older version-1 saves into the current version-2 shape.
+
+Realm: `orquium_crud`.
+
+### Funciones
+
+- create_document(initial_wallet: int) -> WorldDocument
+- find_building_index(document: WorldDocument, record_id: int) -> int
+- find_building(document: WorldDocument, record_id: int) -> BuildingRecord?
+- create_building(mut document: WorldDocument, record: BuildingRecord) -> bool
+- update_building(mut document: WorldDocument, record: BuildingRecord) -> bool
+- delete_building(mut document: WorldDocument, record_id: int) -> bool
+- select_building(mut document: WorldDocument, record_id: int) -> bool
+- validate_document(document: WorldDocument) -> string
+- encode_document(document: WorldDocument) -> string
+- make_load_failure(message: string) -> SaveLoadResult
+- read_int_field(value: json::Value, key: string) -> int?
+- read_double_field(value: json::Value, key: string) -> double?
+- read_text_field(value: json::Value, key: string) -> string?
+- read_bool_field(value: json::Value, key: string) -> bool?
+- decode_version_two(root: json::Value) -> SaveLoadResult
+- decode_version_one(root: json::Value) -> SaveLoadResult
+- load_document_text(save_text: string) -> SaveLoadResult
+
+### Runes
+
+- `rune BuildingRecord` — campos: `id: int`, `name: string`, `x: double`, `y: double`, `level: int`, `enabled: bool`; constructor `BuildingRecord(record_id: int = 0, record_name: string = "", position_x: double = 0.0, position_y: double = 0.0, record_level: int = 1, is_enabled: bool = true)`
+- `rune WorldDocument` — campos: `schema_version: int`, `wallet: int`, `selected_id: int`, `buildings: vector<BuildingRecord>`; constructor `WorldDocument()`
+- `rune SaveLoadResult` — campos: `succeeded: bool`, `error_message: string`, `document: WorldDocument`; constructor `SaveLoadResult()`
+
+## `tests/support/reference/vertical_3d_scene.pengu`
+
+Pure headless vertical 3D example scene. The scene owns a small orbit camera, a stylized campfire courtyard built from cube, sphere and plane meshes, two lights, a material library and a spatial audio emitter. It produces only neutral DrawList and AudioFrame values so the same scene runs under the raylib adapter or any headless test.
+
+Realm: `orquium_vertical_3d`.
+
+### Funciones
+
+- create_vertical_3d_state() -> Vertical3DState
+- advance_vertical_3d_state(mut state: Vertical3DState, delta_seconds: double, orbit_input: double, zoom_input: double) -> void
+- vertical_3d_camera(state: Vertical3DState) -> orquium::Camera3D
+- vertical_3d_torch_position(state: Vertical3DState) -> orquium::Vector3
+- configure_vertical_3d_materials(mut library: orquium::MaterialLibrary, floor_material: orquium::MaterialHandle, cube_material: orquium::MaterialHandle, sphere_material: orquium::MaterialHandle, glass_material: orquium::MaterialHandle) -> void
+- build_vertical_3d_draw_list(mut draw_list: orquium::DrawList, state: Vertical3DState, cube_mesh: orquium::MeshHandle, sphere_mesh: orquium::MeshHandle, plane_mesh: orquium::MeshHandle, floor_material: orquium::MaterialHandle, cube_material: orquium::MaterialHandle, sphere_material: orquium::MaterialHandle, glass_material: orquium::MaterialHandle, viewport_width: double, viewport_height: double) -> void
+- emit_vertical_3d_audio(mut audio_frame: orquium::AudioFrame, state: Vertical3DState, torch_sound: orquium::SoundHandle) -> void
+
+### Runes
+
+- `rune Vertical3DState` — campos: `elapsed_seconds: double`, `orbit_angle_radians: double`, `orbit_radius: double`, `camera_height: double`, `orbit_speed: double`, `torch_intensity: double`, `torch_phase: double`; constructor `Vertical3DState(elapsed: double = 0.0, angle: double = 0.55, radius: double = 6.5, height: double = 3.2, speed: double = 0.28, intensity: double = 1.6, phase: double = 0.0)`

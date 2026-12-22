@@ -3,7 +3,7 @@
 
 invoke "std/test"
 invoke "../src/lib" as orquium
-invoke "../examples/pong/pong_scene" as pong
+invoke "../tests/support/reference/pong_scene" as pong
 
 test_scene_lifecycle_and_stale_commands = -> void
   mut scene = pong::create_pong_scene(int64_t::from(7))

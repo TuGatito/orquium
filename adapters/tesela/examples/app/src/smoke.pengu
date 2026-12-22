@@ -1,6 +1,0 @@
-invoke "std/io"
-invoke "./reference_app" as reference_app
-
-main = -> void
-  summary = reference_app::run_reference_app(5)
-  io::println(summary)

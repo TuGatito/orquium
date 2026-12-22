@@ -7,7 +7,7 @@
 
 realm orquium_pong
 
-invoke "../../src/lib" as orquium
+invoke "../../../src/lib" as orquium
 
 -- Position component in field units.
 rune PongPosition

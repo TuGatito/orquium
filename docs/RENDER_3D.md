@@ -167,11 +167,13 @@ model formats are not portable core contracts.
 cameras and projection conventions. `tests/render_3d_contract.test.pengu`
 covers material tiers, capability masks and limits, transparent classification,
 stable backend-independent ordering, viewport command payloads and 3D asset
-lifecycle. `examples/vertical_3d/vertical_3d_scene.pengu` is a pure headless
+lifecycle. `tests/support/reference/vertical_3d_scene.pengu` is a pure headless
 vertical slice with an orbit camera, floor, instanced pillars, rotating cube,
 bobbing sphere, transparent glass cube, directional and point lights, spatial
 audio listener/source and draw extraction. `tests/vertical_3d.test.pengu`
 checks its commands, ordering and capability rejections.
 
-The executable raylib version lives in `adapters/raylib/examples/vertical_3d/`
-and adds a Tesela HUD. See its README for manual verification and controls.
+The executable raylib example is `examples/first_person_3d.pengu`: it uses
+procedural cube/plane meshes, portable material tiers, lights and a first-person
+camera with WASD movement and mouse look. See `examples/README.md` for controls
+and build/run commands.

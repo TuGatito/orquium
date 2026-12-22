@@ -1,0 +1,30 @@
+-- Minimal window, background, text and Escape-to-quit example.
+--
+-- Run from this directory with a display available:
+--   pengu run hello_world.pengu
+
+invoke "orquium/src/lib" as orquium
+invoke "../adapters/raylib/src/lib" as raylib_adapter
+
+main = -> void
+  window = raylib_adapter::open_raylib_window(960, 540, "Orquium Hello World")
+  raylib_adapter::set_window_target_fps(window, 60)
+  mut adapter_host = raylib_adapter::RaylibHost()
+  mut assets = orquium::AssetTable()
+  mut frame_output = orquium::FrameOutput()
+  default_font = orquium::TextDrawCommand().font
+  mut quit_requested: bool = false
+
+  while not raylib_adapter::window_should_close(window) and not quit_requested
+    frame_output.clear_frame()
+    raw_input = raylib_adapter::capture_raylib_input(window)
+    if raw_input.was_key_pressed(orquium::key_escape)
+      frame_output.request_quit()
+
+    frame_output.draw_commands.push_clear(orquium::Color(0.06, 0.09, 0.14, 1.0), -100, 0.0)
+    frame_output.draw_commands.push_text(default_font, "Hello from Orquium", orquium::Vector2(300.0, 235.0), 32.0, orquium::Color(0.94, 0.96, 1.0, 1.0), 10, 0.0)
+    frame_output.draw_commands.push_text(default_font, "Press Escape to quit", orquium::Vector2(360.0, 285.0), 18.0, orquium::Color(0.62, 0.72, 0.86, 1.0), 10, 0.0)
+    frame_output.draw_commands.sort_commands()
+
+    raylib_adapter::render_frame( mut adapter_host, window, assets, frame_output.draw_commands, mut frame_output.diagnostics)
+    quit_requested = raylib_adapter::process_host_requests(window, frame_output.host_requests)

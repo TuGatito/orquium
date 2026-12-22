@@ -905,16 +905,16 @@ command contracts described here.
   water, asset errors, validation failures, transitions and published events.
   It never prints or logs and can be reset explicitly.
 - Scene patterns are documented in `docs/SCENES.md` and exercised by
-  `examples/pong/pong_scene.pengu`: explicit registry/pools/resources, queue
+  `tests/support/reference/pong_scene.pengu`: explicit registry/pools/resources, queue
   commands with stale-identity accounting, double-buffered events, direct
   systems with fixed order, centralized despawn before registry destroy,
   per-scene validation and deterministic replay.
-- `examples/application/application.pengu` demonstrates the Loading, Menu,
+- `tests/support/reference/application.pengu` demonstrates the Loading, Menu,
   Play, Pause and Editor screen state machine. Pause retains the play session;
   transitions requested during fixed steps stop the remaining batch, apply at
   the frame boundary and reset the fixed clock. Queued intents are applied at
   frame start.
-- `examples/crud/save_model.pengu` demonstrates plain-data DTOs, CRUD,
+- `tests/support/reference/save_model.pengu` demonstrates plain-data DTOs, CRUD,
   validation, versioned JSON encoding/decoding and explicit version-1 to
   version-2 migration. Runtime pools, identities and handles are never
   serialized; see `docs/SAVE.md`.
@@ -958,8 +958,9 @@ command contracts described here.
   diagnostic; listener updates are accepted and ignored.
 - `raylib_capabilities()` declares 32 default voices, no 3D lights, 16384
   maximum texture edge, render targets enabled, spatial audio disabled and
-  instancing disabled. The F4 Pong example composes the pure F3 Pong scene with
-  this adapter and a real window/audio device.
+  instancing disabled. The flat examples in `examples/` compose core scenes
+  with this adapter and a real window; `ui_counter.pengu` also uses the Tesela
+  bridge.
 
 ## 17. F5 Tesela UI integration surface
 
@@ -984,11 +985,10 @@ command contracts described here.
   book by copy; missing fonts yield empty layout unless fallback is explicitly
   enabled. The raylib adapter extracts real loaded-font metrics as neutral
   `RaylibFontMetrics` data.
-- The reference application in `adapters/tesela/examples/app/` maps Menu,
-  Play HUD/game simulation, Records CRUD/modal/versioned save and Settings onto
-  real raylib frames. World clicks outside HUD claims reach gameplay while HUD
-  panel clicks are blocked; HUD text is built from current post-simulation
-  state.
+- `examples/ui_counter.pengu` exercises the bridge over real raylib frames
+  with a centered counter, an increment button, drained intents, previous-frame
+  claims for gameplay input and the render command bridge. The UI contract is
+  covered headlessly by the adapter tests.
 
 ## 18. F6 3D render and audio extension surface
 
@@ -1015,18 +1015,19 @@ command contracts described here.
   textures and `push_clear_depth` are rejected or skipped through diagnostics.
   `raylib_capabilities()` and `raylib_render_3d_capabilities()` declare exact
   limits documented in `docs/CAPABILITIES.md`.
-- `examples/vertical_3d/` is the pure headless vertical slice (orbit camera,
-  multiple meshes, instanced pillars, lit and transparent materials, two light
-  types, spatial listener/audio commands) tested by `tests/vertical_3d.test.pengu`.
-  `adapters/raylib/examples/vertical_3d/` runs the same scene with a Tesela HUD,
-  real meshes/shaders/audio assets and a six-frame display smoke.
+- `tests/support/reference/vertical_3d_scene.pengu` is the pure headless
+  vertical slice (orbit camera, multiple meshes, instanced pillars, lit and
+  transparent materials, two light types, spatial listener/audio commands)
+  tested by `tests/vertical_3d.test.pengu`. `examples/first_person_3d.pengu`
+  demonstrates the raylib adapter's procedural primitives, lights, materials
+  and 3D draw submission with a first-person camera.
 - `docs/RENDER_3D.md` and `docs/CAPABILITIES.md` define the 3D contract,
   capability matrix, rejection behavior, portable-native extension guide and
   asset interoperability rules. `benchmarks/render_3d_sort.pengu` measures
   deterministic submission sorting.
 
 
-## 19. F7 kit, headless and template surface
+## 19. F7 kit and headless surface
 
 - `packages/headless/` is a separate pure package (`orquium-headless`, realm
   `orquium_headless`) depending on a pinned core commit. `HeadlessHost` holds a
@@ -1053,7 +1054,7 @@ command contracts described here.
   `CollisionPair` stores optional identities to remain default-constructible.
 - `packages/kit/examples/quickstart_scene.pengu` is the small readable scene
   (explicit pools, commands/screen rule, movement, interpolation, sprites,
-  cleanup); `adapters/raylib/examples/quickstart/` is its real backend runner
-  and display smoke. `templates/game/` documents a full project skeleton with
-  backend main, scene, cleanup, command queue and frame loop. No generator
-  runtime is required.
+  cleanup) driven headlessly by the kit/headless tests. The flat examples in
+  `examples/` are the minimal executable references; a starter project
+  template is deferred until the library stabilizes, and no generator runtime
+  is required.

@@ -94,48 +94,27 @@ materials, capabilities, mut diagnostics)` with a core `MaterialLibrary` and
 `push_end_view` before appending 2D/UI commands. See
 [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 
-## Running the vertical 3D example
+## Running the examples
 
-From `adapters/raylib/examples/vertical_3d`:
+The adapter no longer carries its own example packages. The four flat examples
+in the repository root `examples/` directory import this adapter by relative
+source path:
 
 ```sh
+cd examples
 pengu install --frozen
-pengu build src/main.pengu
-pengu build src/smoke.pengu
-DISPLAY=:0 pengu run src/smoke.pengu
-DISPLAY=:0 pengu run src/main.pengu
+pengu build hello_world.pengu
+pengu build ui_counter.pengu
+pengu build platformer_2d.pengu
+pengu build first_person_3d.pengu
+DISPLAY=:0 pengu run hello_world.pengu
 ```
 
-The example combines generated primitive meshes, a `profile:basic_lit` shader
-profile, lit and transparent materials, directional/point lights, spatial
-torch audio, a Tesela HUD and the raylib 3D executor. Controls: `A`/`D` or
-Left/Right orbit, `W`/`S` zoom, `Esc` or HUD **Quit** button closes. Manual
-verification details are in `examples/vertical_3d/README.md`.
-
-## Running Pong and the smoke test
-
-From `adapters/raylib`:
-
-```sh
-pengu run examples/pong/main.pengu
-```
-
-Controls: `W`/`S` move the left paddle and arrow Up/Down move the right
-paddle. `Esc` closes the window. The example requests the texture
-`examples/pong/assets/ball.png` and the sound `examples/pong/assets/beep.wav`,
-renders the core Pong scene's `DrawList`, draws the score with the host default
-font and plays the sound command when a point is scored.
-
-A three-frame window/audio smoke test verifies real asset loading, one missing
-asset failure value, deferred release acknowledgement and audio execution:
-
-```sh
-pengu run examples/pong/smoke.pengu
-```
-
-It needs an available display and audio device. The smoke test builds a native
-window only for the duration of those checks and exits with status 0 while
-printing `raylib adapter smoke finished`.
+`hello_world.pengu` shows window/text/Escape, `ui_counter.pengu` combines this
+adapter with `orquium-tesela`, `platformer_2d.pengu` uses pools and fixed-step
+input, and `first_person_3d.pengu` uses generated primitive meshes, portable
+materials, lights and a first-person camera. Neither textures, models nor audio
+assets are required. See `examples/README.md` for controls.
 
 ## Verification
 
@@ -143,22 +122,15 @@ printing `raylib adapter smoke finished`.
 cd adapters/raylib
 pengu check src/lib.pengu
 pengu test tests
-pengu fmt --check src native tests examples
-pengu build examples/pong/main.pengu
-pengu build examples/pong/smoke.pengu
+pengu fmt --check src native tests
 pengu audit
-
-cd examples/vertical_3d
-pengu install --frozen
-pengu build src/main.pengu
-pengu build src/smoke.pengu
-DISPLAY=:0 pengu run src/smoke.pengu
 ```
 
 The pure tests cover input mapping, color/geometry conversion, draw preflight
 validation, asset lifecycle including retry and stale generations, audio
-preflight, host request interpretation and declared capabilities. Display smoke
-is separate because headless CI may have no X11/Wayland server or audio device.
+preflight, host request interpretation and declared capabilities. Opening a
+window for the flat examples is a manual display check because headless CI may
+have no X11/Wayland server or audio device.
 
 ## Known limitations in F6
 

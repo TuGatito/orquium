@@ -115,13 +115,15 @@ Several approaches must be compared:
 3. **Backend extraction.** `orquium-raylib` exposes `extract_font_metrics`
    returning neutral `RaylibFontMetrics`: glyph advances come from the loaded
    raylib font's glyph table, vertical metrics from `MeasureTextEx`, and
-   `units_per_em` is the font base size. The reference app converts this data
-   into `FontMetrics` for layout; no backend call happens during measurement.
+   `units_per_em` is the font base size. `examples/ui_counter.pengu` converts
+   this data into `FontMetrics` for layout; no backend call happens during
+   measurement.
 4. **Fallback.** Missing font identifiers produce an empty layout by default.
    `FontMetricsBook(true)` explicitly opts into Tesela's monospaced estimate.
 5. **Coverage.** `adapters/tesela/tests/text_measurement.test.pengu` covers
    synthetic advances, line height/baseline, wrapping, multiline text,
    ellipsis/max-lines, missing-font behavior, explicit fallback and the
-   closure-backed measurer. The raylib smoke test extracts real metrics from
+   closure-backed measurer. `extract_font_metrics` extracts real metrics from
    the loaded default font and checks non-zero design units and populated glyph
-   advances. The reference app uses those metrics for its live Tesela layout.
+   advances. `examples/ui_counter.pengu` uses those metrics for its live Tesela
+   layout.

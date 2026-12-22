@@ -1,10 +1,10 @@
 [package]
-name = "orquium-quickstart-example"
+name = "orquium-examples"
 version = "1.0.0"
 type = "bin"
 kind = "cpp"
-entry = "src/main.pengu"
-description = "Readable Orquium quick-start example over raylib and orquium-kit."
+entry = "hello_world.pengu"
+description = "Small, self-contained Orquium examples over raylib and Tesela."
 license = "MIT"
 
 [dependencies.orquium]
@@ -15,4 +15,9 @@ subpath = "."
 [dependencies.raylib]
 git = "https://github.com/TuGatito/raylib-penguscript"
 ref = "77547f8cb97845422b6913650b0f1ae64d692d95"
+subpath = "."
+
+[dependencies.tesela]
+git = "https://github.com/TuGatito/tesela"
+ref = "651c927"
 subpath = "."

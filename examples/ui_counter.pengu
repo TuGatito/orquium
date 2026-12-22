@@ -1,0 +1,87 @@
+-- Tesela immediate-mode UI over the Orquium raylib adapter.
+--
+-- Demonstrates the claims/intents contract and the UI render bridge with a
+-- single centered counter and an Increment button.
+
+invoke "orquium/src/lib" as orquium
+invoke "tesela/src/lib" as tesela
+invoke "tesela/src/types" as types
+invoke "tesela/src/theme" as ui_theme
+invoke "tesela/src/widgets/button" as button_widget
+invoke "../adapters/raylib/src/lib" as raylib_adapter
+invoke "../adapters/tesela/src/lib" as ui_bridge
+
+build_counter_screen = (count: int, mut layer: ui_bridge::TeselaUiLayer) -> void
+  theme: ui_theme::ThemeTokens = layer.context.theme()
+  root_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(24.0)).with_gap(14.0).with_bg(theme.bg).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  title_style = types::TextStyle("", 30.0, false, types::TextAlignment::Center, size_t::from(0), theme.text)
+  body_style = types::TextStyle("", 16.0, true, types::TextAlignment::Center, size_t::from(0), theme.text_muted)
+  button_style = types::LayoutStyle().with_size(types::fixed_size(220.0), types::fixed_size(46.0))
+
+  layer.context.open_column(root_style, "counter_root")
+  layer.context.add_text("Orquium x Tesela Counter", types::LayoutStyle(), title_style)
+  layer.context.add_text("Count: #{count}", types::LayoutStyle(), body_style)
+  if button_widget::button( mut layer.context, "counter_increment_button", "Increment", button_style)
+    ui_bridge::queue_ui_intent( mut layer, "counter.increment", "counter_increment_button")
+  if button_widget::button( mut layer.context, "counter_quit_button", "Quit", button_style)
+    ui_bridge::queue_ui_intent( mut layer, "app.quit", "counter_quit_button")
+  layer.context.close_container()
+
+main = -> void
+  window = raylib_adapter::open_raylib_window(960, 540, "Orquium UI Counter")
+  raylib_adapter::set_window_target_fps(window, 60)
+  mut adapter_host = raylib_adapter::RaylibHost()
+  mut assets = orquium::AssetTable()
+  default_font: orquium::FontHandle = orquium::TextDrawCommand().font
+  mut bindings = ui_bridge::UiRenderBindings(default_font)
+
+  mut metrics_book = ui_bridge::FontMetricsBook( false)
+  metrics_option = raylib_adapter::extract_font_metrics( mut adapter_host, window, int64_t::from(0), "")
+  if metrics_option.is_some()
+    raw_metrics: raylib_adapter::RaylibFontMetrics = metrics_option.value()
+    mut font_metrics = ui_bridge::FontMetrics("", raw_metrics.units_per_em, raw_metrics.ascent, raw_metrics.descent, raw_metrics.line_gap, raw_metrics.space_advance, raw_metrics.default_advance)
+    for codepoint, advance in raw_metrics.advances
+      font_metrics.set_advance(codepoint, advance)
+    metrics_book.add_font(font_metrics)
+  else
+    metrics_book = ui_bridge::FontMetricsBook( true)
+  measurer = ui_bridge::make_text_measurer(metrics_book)
+  mut layer = ui_bridge::TeselaUiLayer(measurer)
+  ui_bridge::ensure_ui_screen( mut layer, "counter")
+  layer.context.set_theme(ui_theme::dark_theme())
+
+  mut gate = orquium::InputGate()
+  mut count: int = 0
+  mut quit_requested: bool = false
+
+  while not raylib_adapter::window_should_close(window) and not quit_requested
+    frame_delta = raylib_adapter::raylib_frame_delta_seconds()
+    raw_input = raylib_adapter::capture_raylib_input(window)
+    intents = ui_bridge::take_ui_intents( mut layer)
+    mut intent_index: size_t = size_t::from(0)
+    while intent_index < #intents
+      intent: ui_bridge::UiIntent = intents[intent_index]
+      if intent.identifier == "counter.increment"
+        count = count + 1
+      else if intent.identifier == "app.quit"
+        quit_requested = true
+      intent_index = intent_index + size_t::from(1)
+
+    gate.begin_frame(raw_input, layer.previous_claims, false)
+    gameplay_input = gate.gameplay_input()
+    if gameplay_input.was_key_pressed(orquium::key_escape)
+      quit_requested = true
+
+    width_pixels = raylib_adapter::raylib_window_width(window)
+    height_pixels = raylib_adapter::raylib_window_height(window)
+    viewport = types::Dimensions(width_pixels as double, height_pixels as double)
+    ui_bridge::begin_ui_build( mut layer, viewport, raw_input, frame_delta)
+    build_counter_screen(count, mut layer)
+    ui_result: ui_bridge::UiFrameResult = ui_bridge::finish_ui_build( mut layer, false)
+
+    mut draw_list = orquium::DrawList()
+    draw_list.push_clear(orquium::Color(0.04, 0.06, 0.10, 1.0), -100, 0.0)
+    ui_bridge::append_tesela_commands( mut draw_list, ui_result.render_commands, bindings, 100, 0.0)
+    draw_list.sort_commands()
+    mut frame_diagnostics = orquium::FrameDiagnostics()
+    raylib_adapter::render_frame( mut adapter_host, window, assets, draw_list, mut frame_diagnostics)

@@ -59,9 +59,9 @@ result = ui_bridge::finish_ui_build(mut layer, modal_override)
 
 Tesela is immediate-mode: `finish_frame()` computes interaction after widget
 declarations, so a widget click becomes visible to its `button()` result on the
-next frame's declaration. The reference app queues an intent on that result;
-the intent is then applied at the following frame start. This keeps actions
-exactly once and prevents click-through.
+next frame's declaration. `examples/ui_counter.pengu` queues an intent on that
+result; the intent is then applied at the following frame start. This keeps
+actions exactly once and prevents click-through.
 
 ## Text metrics
 
@@ -73,9 +73,9 @@ layout by default; `FontMetricsBook(true)` explicitly opts into Tesela's
 monospaced fallback for unknown identifiers.
 
 The `orquium-raylib` adapter extracts real metrics from a loaded raylib font
-through `extract_font_metrics(...)` (default font or loaded font handle). The
-reference app converts those neutral metrics into `FontMetrics` and supplies
-them to layout before drawing.
+through `extract_font_metrics(...)` (default font or loaded font handle).
+`examples/ui_counter.pengu` converts those neutral metrics into `FontMetrics`
+and supplies them to layout before drawing.
 
 ## Verification
 
@@ -84,31 +84,28 @@ cd adapters/tesela
 pengu install --frozen
 pengu check src/lib.pengu
 pengu test tests
-pengu fmt --check src tests examples
+pengu fmt --check src tests
 pengu audit
 ```
 
 Tests are headless and cover input mapping, claims extraction and adversarial
 arbitration, render translation, layer/intent timing and pure text metrics.
 
-## Reference application
+## Counter example
 
-`examples/app` is a separate `kind = "cpp"` executable package that imports
-this package by relative source path and uses `orquium-raylib` from this
-repository. It includes Menu, Play with live HUD and world click scoring,
-Records CRUD with form/list/modal/versioned JSON save, and Settings.
+`examples/ui_counter.pengu` (in the root `examples/` package) is a minimal
+`kind = "cpp"` executable that imports this bridge by relative source path and
+uses `orquium-raylib`. It builds one centered screen with a live count,
+Increment and Quit buttons, applies queued intents at frame start, gates input
+with previous-frame claims, extracts real raylib default-font metrics and
+renders through the neutral bridge.
 
 ```sh
-cd adapters/tesela/examples/app
+cd examples
 pengu install --frozen
-pengu test tests
-pengu build src/main.pengu
-pengu build src/smoke.pengu
-DISPLAY=:0 pengu run src/smoke.pengu
+pengu build ui_counter.pengu
+DISPLAY=:0 pengu run ui_counter.pengu
 ```
-
-The app smoke opens a real window for five frames, renders the Tesela UI with
-real default-font metrics extracted through raylib and exits successfully.
 
 ## Known limits
 

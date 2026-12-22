@@ -7,7 +7,7 @@
 
 realm orquium_crud
 
-invoke "../../src/lib" as orquium
+invoke "../../../src/lib" as orquium
 invoke "std/json" as json
 
 -- Editable building record stored in a save document.

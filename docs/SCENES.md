@@ -16,7 +16,7 @@ A scene normally contains:
 - app-held `Diagnostics` counters;
 - optionally a neutral `DrawList` filled during render extraction.
 
-The reference implementation is `examples/pong/pong_scene.pengu`. It defines
+The reference implementation is `tests/support/reference/pong_scene.pengu`. It defines
 `PongScene` with `PongPosition`, `PongVelocity`, `PongCollider`, `PongPaddle`
 and `PongBall` pools plus score, RNG, diagnostics, queue, event log and draw
 list resources. Component runes contain data and optionally pure helper
@@ -107,7 +107,7 @@ worlds, since they are linear scans.
 
 ## Deterministic reference
 
-`examples/pong/pong_scene.pengu` exposes `run_pong_replay(seed, step_count)`.
+`tests/support/reference/pong_scene.pengu` exposes `run_pong_replay(seed, step_count)`.
 It uses only fixed `1/60` deltas, scripted input frames and the scene `Rng`.
 The same seed and step count produce identical snapshot fields and draw
 command counts, verified by `tests/reference_pong.test.pengu`.

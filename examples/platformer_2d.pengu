@@ -1,0 +1,130 @@
+-- Minimal 2D rectangle platformer using Orquium ECS pools and raylib.
+--
+-- A/D or Left/Right move, Space/W/Up jump, Escape quits. The moving player is
+-- a plain colored rectangle with position and velocity components; platforms
+-- are static rectangles resolved with simple top-surface collision.
+
+invoke "orquium/src/lib" as orquium
+invoke "../adapters/raylib/src/lib" as raylib_adapter
+
+const player_width: double = 42.0
+const player_height: double = 42.0
+const gravity_units_per_second_squared: double = 1500.0
+const move_speed_units_per_second: double = 340.0
+const jump_speed_units_per_second: double = 620.0
+const ground_y: double = 450.0
+
+rune Platform
+  x: double
+  y: double
+  width: double
+  height: double
+
+  constructor(platform_x: double = 0.0, platform_y: double = 0.0, platform_width: double = 0.0, platform_height: double = 20.0)
+    @x = platform_x
+    @y = platform_y
+    @width = platform_width
+    @height = platform_height
+
+main = -> void
+  window = raylib_adapter::open_raylib_window(960, 540, "Orquium 2D Platformer")
+  raylib_adapter::set_window_target_fps(window, 60)
+  mut adapter_host = raylib_adapter::RaylibHost()
+  mut assets = orquium::AssetTable()
+  default_font: orquium::FontHandle = orquium::TextDrawCommand().font
+  mut draw_list = orquium::DrawList()
+  mut frame_output = orquium::FrameOutput()
+
+  mut registry = orquium::EntityRegistry(1, 64)
+  mut positions = orquium::Pool<orquium::Vector2>(1)
+  mut velocities = orquium::Pool<orquium::Vector2>(1)
+  player_entity: orquium::EntityId = registry.create().value()
+  mut player_position = orquium::Vector2(120.0, ground_y - player_height)
+  mut player_velocity = orquium::Vector2(0.0, 0.0)
+  positions.insert(player_entity, player_position)
+  velocities.insert(player_entity, player_velocity)
+
+  mut platforms: vector<Platform> = [Platform(0.0, ground_y, 960.0, 90.0), Platform(260.0, 360.0, 190.0, 20.0), Platform(560.0, 290.0, 190.0, 20.0), Platform(430.0, 190.0, 130.0, 20.0)]
+
+  mut clock = orquium::FixedClock()
+  mut gate = orquium::InputGate()
+  mut claims = orquium::UiClaims()
+  mut grounded: bool = true
+  mut quit_requested: bool = false
+
+  while not raylib_adapter::window_should_close(window) and not quit_requested
+    frame_delta = raylib_adapter::raylib_frame_delta_seconds()
+    raw_input = raylib_adapter::capture_raylib_input(window)
+    if raw_input.was_key_pressed(orquium::key_escape)
+      quit_requested = true
+    timing = clock.begin_frame(frame_delta)
+    gate.begin_frame(raw_input, claims, false)
+
+    mut step_option = clock.next_step()
+    while step_option.is_some()
+      step: orquium::StepTiming = step_option.value()
+      step_input = gate.fixed_step_input(step.step_index)
+      delta = step.delta_seconds
+
+      mut horizontal_input: double = 0.0
+      if step_input.is_key_down(orquium::key_a) or step_input.is_key_down(orquium::key_left)
+        horizontal_input = horizontal_input - 1.0
+      if step_input.is_key_down(orquium::key_d) or step_input.is_key_down(orquium::key_right)
+        horizontal_input = horizontal_input + 1.0
+      if step_input.was_key_pressed(orquium::key_space) or step_input.was_key_pressed(orquium::key_w) or step_input.was_key_pressed(orquium::key_up)
+        if grounded
+          player_velocity.y = -jump_speed_units_per_second
+          grounded = false
+
+      player_velocity.x = horizontal_input * move_speed_units_per_second
+      previous_bottom = player_position.y + player_height
+      player_velocity.y = player_velocity.y + gravity_units_per_second_squared * delta
+      player_position.x = player_position.x + player_velocity.x * delta
+      player_position.y = player_position.y + player_velocity.y * delta
+
+      if player_position.x < 0.0
+        player_position.x = 0.0
+      if player_position.x + player_width > 960.0
+        player_position.x = 960.0 - player_width
+
+      grounded = false
+      mut platform_index: size_t = size_t::from(0)
+      while platform_index < #platforms
+        platform: Platform = platforms[platform_index]
+        overlaps_x = player_position.x + player_width > platform.x and player_position.x < platform.x + platform.width
+        descending = player_velocity.y >= 0.0
+        current_bottom = player_position.y + player_height
+        if overlaps_x and descending and previous_bottom <= platform.y and current_bottom >= platform.y
+          player_position.y = platform.y - player_height
+          player_velocity.y = 0.0
+          grounded = true
+        platform_index = platform_index + size_t::from(1)
+
+      if player_position.y > 620.0
+        player_position = orquium::Vector2(120.0, ground_y - player_height)
+        player_velocity = orquium::Vector2(0.0, 0.0)
+        grounded = true
+      positions.insert(player_entity, player_position)
+      velocities.insert(player_entity, player_velocity)
+      step_option = clock.next_step()
+
+    position_option = positions.get(player_entity)
+    if position_option.is_some()
+      sampled_position: orquium::Vector2 = position_option.value()
+      player_position = sampled_position
+    draw_list.clear()
+    draw_list.push_clear(orquium::Color(0.06, 0.09, 0.14, 1.0), -100, 0.0)
+    draw_list.push_text(default_font, "Move: A/D or Left/Right   Jump: Space/W/Up   Escape: quit", orquium::Vector2(24.0, 22.0), 17.0, orquium::Color(0.78, 0.86, 0.96, 1.0), 10, 0.0)
+
+    mut platform_index: size_t = size_t::from(0)
+    while platform_index < #platforms
+      platform: Platform = platforms[platform_index]
+      draw_list.push_rectangle(orquium::Rectangle(platform.x, platform.y, platform.width, platform.height), orquium::Color(0.25, 0.36, 0.48, 1.0), true, 0.0, 0.0, 0, 0.0)
+      platform_index = platform_index + size_t::from(1)
+
+    draw_list.push_rectangle(orquium::Rectangle(player_position.x, player_position.y, player_width, player_height), orquium::Color(0.95, 0.68, 0.24, 1.0), true, 0.0, 0.0, 1, 0.0)
+    draw_list.sort_commands()
+
+    frame_output.clear_frame()
+    frame_output.draw_commands = draw_list
+    raylib_adapter::render_frame( mut adapter_host, window, assets, frame_output.draw_commands, mut frame_output.diagnostics)

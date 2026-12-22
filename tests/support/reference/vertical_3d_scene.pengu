@@ -8,7 +8,7 @@
 realm orquium_vertical_3d
 
 invoke "std/math"
-invoke "../../src/lib" as orquium
+invoke "../../../src/lib" as orquium
 
 -- Animated scene state advanced by simulation, independent of wall clocks.
 rune Vertical3DState

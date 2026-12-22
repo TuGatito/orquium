@@ -1,0 +1,126 @@
+-- Minimal first-person 3D walkthrough with procedural raylib primitives.
+--
+-- WASD moves, the mouse looks around, and Escape quits. The scene uses only a
+-- primitive cube, a primitive plane and portable material tiers, so no external
+-- assets are required.
+
+invoke "std/math"
+invoke "orquium/src/lib" as orquium
+invoke "../adapters/raylib/src/lib" as raylib_adapter
+
+const player_eye_height: double = 1.7
+const player_speed_units_per_second: double = 4.6
+const mouse_look_sensitivity: double = 0.0022
+
+-- A colored cube placed in the shared world.
+rune WorldCube
+  position: orquium::Vector3
+  scale: orquium::Vector3
+  use_accent_material: bool
+
+  constructor(cube_position: orquium::Vector3 = orquium::Vector3(), cube_scale: orquium::Vector3 = orquium::Vector3(1.0, 1.0, 1.0), accent: bool = false)
+    @position = cube_position
+    @scale = cube_scale
+    @use_accent_material = accent
+
+forward_vector = (yaw: double, pitch: double) -> orquium::Vector3
+  horizontal = math::cos(pitch)
+  orquium::Vector3(math::sin(yaw) * horizontal, math::sin(pitch), -math::cos(yaw) * horizontal)
+
+main = -> void
+  window = raylib_adapter::open_raylib_window(960, 540, "Orquium First Person 3D")
+  raylib_adapter::set_window_target_fps(window, 60)
+  mut adapter_host = raylib_adapter::RaylibHost()
+  device = raylib_adapter::open_raylib_audio_device()
+  mut assets = orquium::AssetTable()
+  cube_mesh: orquium::MeshHandle = assets.request_mesh("primitive:cube").value()
+  plane_mesh: orquium::MeshHandle = assets.request_mesh("primitive:plane").value()
+  floor_material: orquium::MaterialHandle = assets.request_material("material:floor").value()
+  cube_material: orquium::MaterialHandle = assets.request_material("material:cube").value()
+  accent_material: orquium::MaterialHandle = assets.request_material("material:accent").value()
+  initial_requests = assets.take_requests()
+  initial_completions = raylib_adapter::process_asset_requests( mut adapter_host, window, device, initial_requests)
+  mut completion_index: size_t = size_t::from(0)
+  while completion_index < #initial_completions
+    raylib_adapter::apply_asset_completion( mut assets, initial_completions[completion_index])
+    completion_index = completion_index + size_t::from(1)
+
+  mut materials = orquium::MaterialLibrary()
+  materials.set(floor_material, orquium::MaterialProperties(orquium::material_tier_lit_basic, orquium::Color(0.16, 0.23, 0.29, 1.0), orquium::Color(0.0, 0.0, 0.0, 1.0), 0.0, 0.92, 1.0))
+  materials.set(cube_material, orquium::MaterialProperties(orquium::material_tier_lit_basic, orquium::Color(0.78, 0.34, 0.2, 1.0), orquium::Color(0.08, 0.02, 0.0, 1.0), 0.1, 0.6, 1.0))
+  materials.set(accent_material, orquium::MaterialProperties(orquium::material_tier_lit_basic, orquium::Color(0.24, 0.58, 0.84, 1.0), orquium::Color(0.02, 0.04, 0.1, 1.0), 0.2, 0.4, 1.0))
+  render_capabilities = raylib_adapter::raylib_render_3d_capabilities()
+
+  mut cubes: vector<WorldCube> = [WorldCube(orquium::Vector3(0.0, 0.5, -5.0), orquium::Vector3(1.0, 1.0, 1.0), false), WorldCube(orquium::Vector3(-2.4, 0.75, -7.0), orquium::Vector3(1.5, 1.5, 1.5), true), WorldCube(orquium::Vector3(2.6, 0.5, -8.5), orquium::Vector3(1.0, 1.0, 1.0), false), WorldCube(orquium::Vector3(0.8, 1.25, -12.0), orquium::Vector3(2.5, 2.5, 2.5), true), WorldCube(orquium::Vector3(-5.0, 0.75, -12.0), orquium::Vector3(1.5, 1.5, 1.5), false), WorldCube(orquium::Vector3(5.6, 1.0, -14.0), orquium::Vector3(2.0, 2.0, 2.0), false)]
+
+  default_font: orquium::FontHandle = orquium::TextDrawCommand().font
+  mut camera_position = orquium::Vector3(0.0, player_eye_height, 0.0)
+  mut yaw: double = 0.0
+  mut pitch: double = 0.0
+  mut frame_output = orquium::FrameOutput()
+  mut quit_requested: bool = false
+
+  while not raylib_adapter::window_should_close(window) and not quit_requested
+    raw_input = raylib_adapter::capture_raylib_input(window)
+    frame_delta = raylib_adapter::raylib_frame_delta_seconds()
+    if raw_input.was_key_pressed(orquium::key_escape)
+      frame_output.request_quit()
+    mouse_delta = raw_input.pointer_delta()
+    yaw = yaw + mouse_delta.x * mouse_look_sensitivity
+    pitch = math::clamp(pitch - mouse_delta.y * mouse_look_sensitivity, -1.45, 1.45)
+
+    mut forward_input: double = 0.0
+    mut right_input: double = 0.0
+    if raw_input.is_key_down(orquium::key_w)
+      forward_input = forward_input + 1.0
+    if raw_input.is_key_down(orquium::key_s)
+      forward_input = forward_input - 1.0
+    if raw_input.is_key_down(orquium::key_d)
+      right_input = right_input + 1.0
+    if raw_input.is_key_down(orquium::key_a)
+      right_input = right_input - 1.0
+    forward_x = math::sin(yaw)
+    forward_z = -math::cos(yaw)
+    right_x = math::cos(yaw)
+    right_z = math::sin(yaw)
+    move_x = forward_x * forward_input + right_x * right_input
+    move_z = forward_z * forward_input + right_z * right_input
+    move_length = math::sqrt(move_x * move_x + move_z * move_z)
+    if move_length > 0.0001
+      scale = player_speed_units_per_second * frame_delta / move_length
+      camera_position.x = math::clamp(camera_position.x + move_x * scale, -18.0, 18.0)
+      camera_position.z = math::clamp(camera_position.z + move_z * scale, -18.0, 18.0)
+    camera_position.y = player_eye_height
+
+    forward = forward_vector(yaw, pitch)
+    look_target = camera_position.added(forward)
+    camera = orquium::Camera3D(camera_position, look_target, orquium::Vector3(0.0, 1.0, 0.0), 1.05, 0.1, 120.0)
+
+    width_pixels = raylib_adapter::raylib_window_width(window)
+    height_pixels = raylib_adapter::raylib_window_height(window)
+    viewport = orquium::Rectangle(0.0, 0.0, width_pixels as double, height_pixels as double)
+
+    frame_output.clear_frame()
+    frame_output.request_cursor(orquium::CursorRequest( false, true))
+    mut draw_list = frame_output.draw_commands
+    draw_list.push_clear(orquium::Color(0.05, 0.075, 0.12, 1.0), -100, 0.0)
+    draw_list.push_view_3d_with_viewport(camera, viewport, 0, 0.0)
+    draw_list.push_directional_light(orquium::Vector3(-0.35, -1.0, -0.25), orquium::Color(0.84, 0.9, 1.0, 1.0), 0.72, 0, 0.0)
+    draw_list.push_point_light(orquium::Vector3(0.0, 2.6, -4.5), orquium::Color(1.0, 0.62, 0.3, 1.0), 1.4, 10.0, 0, 0.0)
+    floor_transform = orquium::Transform3D(orquium::Vector3(0.0, 0.0, 0.0), orquium::Quaternion(), orquium::Vector3(40.0, 1.0, 40.0))
+    draw_list.push_mesh(plane_mesh, floor_material, floor_transform, 0, 0.0)
+    mut cube_index: size_t = size_t::from(0)
+    while cube_index < #cubes
+      cube: WorldCube = cubes[cube_index]
+      cube_transform = orquium::Transform3D(cube.position, orquium::Quaternion(), cube.scale)
+      material = if cube.use_accent_material then accent_material else cube_material
+      draw_list.push_mesh(cube_mesh, material, cube_transform, 0, 0.2)
+      cube_index = cube_index + size_t::from(1)
+    draw_list.push_end_view(0, 0.8)
+    draw_list.push_text(default_font, "WASD: move   Mouse: look   Escape: quit", orquium::Vector2(24.0, 22.0), 17.0, orquium::Color(0.9, 0.94, 1.0, 1.0), 10, 0.0)
+    draw_list.sort_commands()
+    frame_output.draw_commands = draw_list
+
+    mut frame_diagnostics = orquium::FrameDiagnostics()
+    raylib_adapter::render_frame_with_materials( mut adapter_host, window, assets, frame_output.draw_commands, materials, render_capabilities, mut frame_diagnostics)
+    quit_requested = raylib_adapter::process_host_requests(window, frame_output.host_requests)

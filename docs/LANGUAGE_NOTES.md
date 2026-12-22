@@ -475,12 +475,14 @@ code generation.
 
 ### 14.6 Pure reference layout
 
-Examples live under `examples/<name>/` and are imported with relative paths by
-tests and benchmarks. Each example declares its own realm and imports core
-through `../src/lib` (or `../../src/lib` from a subdirectory). Top-level
-functions in the example realm access private fields only within the same
-realm; tests use the exported top-level query and helper functions instead of
-matching example omens across realms.
+Pure reference fixtures live under `tests/support/reference/` and are imported
+with relative paths by tests and benchmarks. Each fixture declares its own
+realm and imports core through `../../../src/lib`. Top-level functions in the
+fixture realm access private fields only within the same realm; tests use the
+exported top-level query and helper functions instead of matching example
+omens across realms. The flat runnable examples under `examples/*.pengu` each
+declare a `main` and import adapters relatively while resolving core through
+the package's pinned `orquium` dependency.
 
 ## 15. F4 raylib adapter findings
 
@@ -546,11 +548,11 @@ because commands constructed inside the core carry that value.
 
 raylib/GLFW maintains a single active window per process; opening a second
 `Window` while the first is alive panics with `could not open the window
-(another window is already active or GLFW/OpenGL failed)`. The smoke example
-opens one window and audio device and passes them into the Pong session helper
-instead of creating nested windows. `DISPLAY=:0` was available in the F4
-development environment for the real-window smoke run; headless unit tests do
-not open a window or audio device.
+(another window is already active or GLFW/OpenGL failed)`. A display smoke must
+open one window and audio device and pass them into its session helper instead
+of creating nested windows. `DISPLAY=:0` was available in the F4 development
+environment for real-window smoke runs; headless unit tests do not open a
+window or audio device.
 
 ## 16. F5 Tesela and UI integration findings
 
@@ -602,10 +604,10 @@ intent drains once.
 ### 16.6 Same-repository dependency commits must align
 
 The package resolver treats two git dependencies on the same repository URL as
-a conflict even when they use different `subpath`s and commits. The reference
-app therefore imports the in-repository adapter sources by relative path while
-declaring only the pinned `orquium`, `tesela` and raylib packages. The pure
-`orquium-tesela` package and reference app depend on the same pinned core
+a conflict even when they use different `subpath`s and commits. A standalone
+example package therefore imports the in-repository adapter sources by relative
+path while declaring only the pinned `orquium`, `tesela` and raylib packages.
+The pure `orquium-tesela` package and `examples/` depend on the same pinned core
 commit as the F4 adapter's core dependency.
 
 ## 17. F6 3D adapter and audio findings
@@ -640,12 +642,11 @@ geometry and before extracting HUD/UI commands.
 ### 17.4 Do not mix relative core imports with a git core dependency
 
 A standalone example package that depends on `orquium` by git ref must import
-core modules through the dependency (`orquium/src/lib`,
-`orquium/examples/...`). Importing the same repository sources by relative path
-creates duplicate declarations of realm `orquium` types, causing duplicate
-runes/type mismatches. Relative imports are only appropriate for sibling
-in-repository adapter packages without a conflicting git declaration (as in
-the F5 reference app pattern).
+core modules through the dependency (`orquium/src/lib`). Importing the same
+repository sources by relative path creates duplicate declarations of realm
+`orquium` types, causing duplicate runes/type mismatches. Relative imports are
+only appropriate for sibling in-repository adapter sources without a
+conflicting git declaration (as in `examples/`).
 
 ### 17.5 Raw 3D resources require active window context
 
@@ -653,7 +654,7 @@ raylib shader compilation and mesh upload need an active GL context; the
 `load_shared_material` and shader-profile loaders therefore execute inside the
 asset request processing step after the window is open. Destroying the
 `RaylibHost`/handles after the window still exists releases VAOs and shader
-programs cleanly; the vertical smoke log confirms unload order.
+programs cleanly; the historical 3D display smoke confirmed unload order.
 
 
 ## 18. F7 package and kit findings
@@ -691,13 +692,12 @@ public realm merge with the package entry; helper realms remain private.
 
 ### 18.4 Relative imports for in-repository kit/adapter examples
 
-The raylib quick-start and template packages declare pinned `orquium` and
-raylib dependencies, then import in-repository kit/raylib adapter sources by
-relative path (as with the F5 reference app). The kit source itself imports
-`orquium/src/lib`, which resolves through the enclosing package's pinned core
-dependency. Do not also declare a git dependency on the same repository
-subpath/commit when relative imports are used; the resolver can reject
-conflicting same-repo references.
+The flat `examples/` package declares pinned `orquium`, raylib and Tesela
+dependencies, then imports in-repository adapter sources by relative path. The
+adapter source itself imports `orquium/src/lib`, which resolves through the
+enclosing package's pinned core dependency. Do not also declare a git
+dependency on the same repository subpath/commit when relative imports are
+used; the resolver can reject conflicting same-repo references.
 
 ### 18.5 Optional package manifests and locks
 

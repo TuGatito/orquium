@@ -8,7 +8,7 @@
 
 realm orquium_application
 
-invoke "../../src/lib" as orquium
+invoke "../../../src/lib" as orquium
 
 -- High-level screens of the example application.
 omen Screen

@@ -272,28 +272,18 @@ The adapter package has its own manifests, lock and tests under
 | `adapters/raylib/tests/asset_lifecycle.test.pengu` | Supported kind validation, completion application, failure values, release/acknowledge, retry with new generation, stale completion rejection and stale release diagnostics |
 | `adapters/raylib/tests/audio_and_host_contract.test.pengu` | Audio preflight for ready/loading handles, bus/pause and spatial classification, cursor/quit host request interpretation, declared capabilities |
 
-Display/audio smoke is run manually with an available server and device:
-
-```sh
-cd adapters/raylib
-pengu run examples/pong/smoke.pengu
-```
-
-It opens one raylib window and audio device, loads a real PNG texture, a WAV
-sound and a missing texture (failure value), checks deferred release
-acknowledgement, executes a sound play/stop command and runs three Pong frames.
-
 Adapter commands:
 
 ```sh
 cd adapters/raylib
 pengu check src/lib.pengu
 pengu test tests
-pengu fmt --check src native tests examples
-pengu build examples/pong/main.pengu
-pengu build examples/pong/smoke.pengu
+pengu fmt --check src native tests
 pengu audit
 ```
+
+The executable examples live in the top-level `examples/` package and are run
+manually with a display (see section 3j).
 
 ## 3f. F5 Tesela integration tests (current)
 
@@ -308,25 +298,10 @@ lock and test directory. All tests are headless:
 | `adapters/tesela/tests/render_bridge.test.pengu` | Render command translation for rectangles/borders/lines/text, opacity, scissor clip changes, image cover/stretch and skipped custom commands |
 | `adapters/tesela/tests/layer_and_intents.test.pengu` | Frame build lifecycle, press/release click arbitration, intent queued once at next frame, same-frame HUD state, focus-loss capture release, screen reset discards transients |
 
-Reference application executable and display smoke:
-
-```sh
-cd adapters/tesela/examples/app
-pengu install --frozen
-pengu build src/main.pengu
-pengu build src/smoke.pengu
-DISPLAY=:0 pengu run src/smoke.pengu
-```
-
-The raylib adapter smoke now also asserts that `extract_font_metrics` extracts
-real design units and glyph advances from the loaded default font.
-
-`adapters/tesela/examples/app/tests/reference_app_model.test.pengu` is a
-headless model test covering CRUD selection/update/create/delete intents,
-modal open/close/confirm, empty-name validation, versioned JSON save
-round-trip, play screen request, fixed play simulation and score update,
-theme toggle and quit intent. Run it with `pengu test tests` from
-`adapters/tesela/examples/app`.
+`examples/ui_counter.pengu` exercises a button, queued intent, previous-frame
+claims and the render bridge over real raylib frames. The raylib adapter tests
+also cover `extract_font_metrics` extracting real design units and glyph
+advances from the loaded default font.
 
 Adapter commands:
 
@@ -334,7 +309,7 @@ Adapter commands:
 cd adapters/tesela
 pengu check src/lib.pengu
 pengu test tests
-pengu fmt --check src tests examples
+pengu fmt --check src tests
 pengu audit
 ```
 
@@ -356,20 +331,12 @@ Raylib adapter pure tests (4 files) now cover 3D preflight capability matching
 and rejection, mesh/material/shader asset lifecycle, spatial/crossfade audio
 preflight and declared `HostCapabilities`/`Render3DCapabilities`.
 
-Raylib vertical example smoke:
-
-```sh
-cd adapters/raylib/examples/vertical_3d
-pengu install --frozen
-pengu build src/main.pengu
-pengu build src/smoke.pengu
-DISPLAY=:0 pengu run src/smoke.pengu
-```
-
-The smoke loads generated meshes, material slots, `profile:basic_lit`, the
-torch sound and Tesela HUD, runs six frames and asserts zero skipped draw/audio
-commands, spatial commands and ready assets. Manual verification steps are in
-`adapters/raylib/examples/vertical_3d/README.md`.
+The pure 3D reference fixture lives at
+`tests/support/reference/vertical_3d_scene.pengu` and is exercised by
+`tests/vertical_3d.test.pengu`. `examples/first_person_3d.pengu` is the flat
+raylib example using generated cube/plane meshes, portable material tiers,
+lights and mouse-look camera controls; it builds without a display and runs
+manually with a display (see section 3j).
 
 ## 3h. F7 headless, kit and quick-start tests (current)
 
@@ -404,17 +371,32 @@ pengu test tests
 pengu fmt --check src tests examples benchmarks
 pengu audit
 pengu run benchmarks/kit_systems.pengu
+```
 
-cd ../../adapters/raylib/examples/quickstart
-pengu install --frozen
-pengu build src/main.pengu
-pengu build src/smoke.pengu
-DISPLAY=:0 pengu run src/smoke.pengu
+## 3j. Flat runnable examples (current)
 
-cd ../../../../templates/game
+`examples/` is a single `kind = "cpp"` package pinning `orquium`, `raylib` and
+`tesela`, while importing the in-repository adapter sources relatively. Each
+example is a self-contained file with a `main`:
+
+| File | Covers |
+|---|---|
+| `examples/hello_world.pengu` | raylib window, clear/text drawing, Escape handling and host quit request |
+| `examples/ui_counter.pengu` | Tesela layer, button intent, incrementing count, previous-frame claims gate, render bridge and dark theme |
+| `examples/platformer_2d.pengu` | EntityRegistry plus sparse-set position/velocity pools, fixed-step input and gravity, jump and platform landing, 2D drawing |
+| `examples/first_person_3d.pengu` | Procedural cube/plane meshes, material library, lights, first-person WASD/mouse camera and cursor capture request |
+
+Build verification (no display required) and manual run:
+
+```sh
+cd examples
 pengu install --frozen
-pengu check src/main.pengu
-pengu fmt --check src
+pengu build hello_world.pengu
+pengu build ui_counter.pengu
+pengu build platformer_2d.pengu
+pengu build first_person_3d.pengu
+# with a display:
+DISPLAY=:0 pengu run hello_world.pengu
 ```
 
 ## 3i. F8 final adversarial and release-candidate verification (current)
@@ -422,7 +404,7 @@ pengu fmt --check src
 | File / check | Covers |
 |---|---|
 | `tests/final_adversarial.test.pengu` | Entity reuse cleanup/stale despawn commands; asset release during active frame, late completion/double release/stale ack/new generation; modal/UI claims and transition clock/latch reset |
-| Full suite | Root 28 tests, headless 2, kit 2, raylib 4, Tesela 5, reference app 1, JS target checks (28 root + 2 headless + 2 kit), all display smokes, template compile/format/audit |
+| Full suite | Root 28 tests, headless 2, kit 2, raylib 4, Tesela 5, JS target checks (28 root + 2 headless + 2 kit), frozen install and build of all four examples |
 | Benchmarks | Fresh F8 measurements for pools, registry, queue/events, frames, scene/Pong, 3D sort and kit overlay archived in `benchmarks/RESULTS.md` |
 | Audits/docs | All package audits, `pengu doc` API reference `docs/API.md`, contract/purity/limits/versioning reports |
 
@@ -438,19 +420,17 @@ pengu audit
 cd packages/headless && pengu check src/lib.pengu && pengu test tests && pengu fmt --check src tests && pengu audit
 cd ../kit && pengu check src/lib.pengu && pengu test tests && pengu fmt --check src tests examples benchmarks && pengu audit
 
-cd ../../adapters/raylib && pengu check src/lib.pengu && pengu test tests && pengu fmt --check src native tests examples && pengu audit
-cd ../tesela && pengu check src/lib.pengu && pengu test tests && pengu fmt --check src tests examples && pengu audit
-cd examples/app && pengu test tests && pengu build src/main.pengu && pengu build src/smoke.pengu
+cd ../../adapters/raylib && pengu check src/lib.pengu && pengu test tests && pengu fmt --check src native tests && pengu audit
+cd ../tesela && pengu check src/lib.pengu && pengu test tests && pengu fmt --check src tests && pengu audit
 
-cd ../../../../adapters/raylib/examples/quickstart && pengu check src/main.pengu && pengu build src/main.pengu && pengu build src/smoke.pengu
-cd ../vertical_3d && pengu check src/main.pengu && pengu build src/main.pengu && pengu build src/smoke.pengu
-cd ../../../../templates/game && pengu check src/main.pengu && pengu fmt --check src
+cd ../../examples && pengu install --frozen && pengu check hello_world.pengu && pengu check ui_counter.pengu && pengu check platformer_2d.pengu && pengu check first_person_3d.pengu
+pengu build hello_world.pengu && pengu build ui_counter.pengu && pengu build platformer_2d.pengu && pengu build first_person_3d.pengu
 ```
 
-With a display/audio device, run the Pong, quickstart, vertical 3D and Tesela
-reference app smokes. Pure target JS syntax checks are run per pure test file
-with `pengu check --target js <file>`; native adapters/window smoke remain
-native C++ only by design.
+With a display, run the four examples from `examples/` with
+`DISPLAY=:0 pengu run <file>.pengu`. Pure target JS syntax checks are run per
+pure test file with `pengu check --target js <file>`; native adapters/window
+execution remain native C++ only by design.
 
 ## 4. Required commands at each phase gate
 
@@ -468,21 +448,22 @@ The adapter packages have additional gates:
 cd adapters/raylib
 pengu check src/lib.pengu
 pengu test tests
-pengu fmt --check src native tests examples
+pengu fmt --check src native tests
 pengu audit
 
 cd ../tesela
 pengu check src/lib.pengu
 pengu test tests
-pengu fmt --check src tests examples
+pengu fmt --check src tests
 pengu audit
 ```
 
 When production tests are added, `pengu test` runs all discovered
 `*.test.pengu` programs. Adapter packages and optional pure packages run their
 own commands in their own directories, with pinned dependency versions and the
-same neutral contract tests. The documented project template is checked and
-formatted; the quick-start raylib example has a bounded display smoke.
+same neutral contract tests. The flat `examples/` package is checked, built
+with frozen dependencies and run manually with a display; a starter project
+template is deferred.
 
 ## 5. Rules for adding tests
 

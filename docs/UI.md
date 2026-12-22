@@ -13,7 +13,7 @@ gameplay/application code free of Tesela and backend types. See
 | Core | repository `src/` | pure | `InputSnapshot`, `InputGate`, `UiClaims`, `DrawList`, `FrameOutput` |
 | Tesela bridge | `adapters/tesela/src/` | pure | Input, claims, render translation, persistent layer, data-backed text metrics |
 | raylib adapter | `adapters/raylib/` | `cpp` | Window, input polling, render execution, asset/font loading and metrics extraction |
-| Reference app | `adapters/tesela/examples/app/` | `cpp` bin | Executable Menu/Play/Records/Settings app over raylib |
+| Example UI | `examples/ui_counter.pengu` | `cpp` bin | Minimal Tesela counter over raylib showing intents, claims and the render bridge |
 
 No Tesela type enters `orquium`; no backend type enters `orquium-tesela`.
 
@@ -27,8 +27,8 @@ No Tesela type enters `orquium`; no backend type enters `orquium-tesela`.
 2. **Stage 3 — arbitration.** `InputGate.begin_frame(raw, layer.previous_claims,
    modal_override)` gates gameplay input. Claims always come from the previous
    UI build; the application modal flag covers immediate modal ownership.
-3. **Stages 4–5 — simulate.** Run fixed/variable gameplay. On the Play screen
-   the reference app updates game time, score and world state before UI build.
+3. **Stages 4–5 — simulate.** Run fixed/variable gameplay, updating world state
+   before the UI build so HUD values reflect the current frame.
 4. **Stage 7 — UI build.** `begin_ui_build(mut layer, viewport, raw_ui_input,
    frame_delta)`, declare widgets using `layer.context` and current state,
    then `finish_ui_build(mut layer, modal_override)`. This returns render
@@ -114,30 +114,28 @@ Following ADR 0002, layout text uses pure font metric data:
   the explicit opt-in for Tesela's monospaced fallback.
 - The raylib adapter extracts `RaylibFontMetrics` from the actually loaded raw
   raylib font: glyph advances from the font glyph table and vertical metrics
-  from `MeasureTextEx`, with `units_per_em` equal to the font base size. The
-  reference app converts this data into `FontMetrics` and builds the measurer
-  before creating the UI layer.
+  from `MeasureTextEx`, with `units_per_em` equal to the font base size.
+  `examples/ui_counter.pengu` converts this data into `FontMetrics` and builds
+  the measurer before creating the UI layer, falling back explicitly only when
+  metrics cannot be extracted.
 
 No Tesela extension was required; the supported minimum remains Tesela
 `0.13.0`.
 
-## 7. Reference application
+## 7. Counter example
 
-`adapters/tesela/examples/app` demonstrates:
+`examples/ui_counter.pengu` demonstrates the minimal end-to-end bridge:
 
-- Menu with Play, Records, Settings and Quit intents;
-- Play with fixed-step simulation, live HUD score/time/click bonus and world
-  click scoring outside the HUD card claims;
-- Records CRUD with form validation, list selection, edit/create/delete,
-  confirmation modal, JSON save using the F3 versioned document model and save
-  status feedback;
-- Settings with master-volume slider and dark/light theme toggle;
-- resize handling through viewport dimensions each frame and keyboard/pointer
-  navigation through Tesela focus interaction.
+- one Tesela screen with a centered column, title, live count and buttons;
+- button clicks queued as intents and drained at next frame start;
+- the increment intent updating application state before the next UI build;
+- previous-frame claims passed through `InputGate` and a dark theme applied to
+  `layer.context`;
+- real raylib default-font metrics converted to `FontMetrics` with an explicit
+  fallback, then `append_tesela_commands` feeding the neutral draw list.
 
-Build and smoke it from `adapters/tesela/examples/app` with `pengu build
-src/main.pengu`, `pengu build src/smoke.pengu` and `DISPLAY=:0 pengu run
-src/smoke.pengu`.
+Build and run it from `examples/` with `pengu install --frozen`,
+`pengu build ui_counter.pengu` and `DISPLAY=:0 pengu run ui_counter.pengu`.
 
 ## 8. Limits
 

@@ -18,7 +18,7 @@ reviewed against the same neutral contracts.
 | Time / frame | Non-positive clock configuration rejected; excess time discarded and counted; pause/scale/reset explicit; frame order fixed; transitions reset remaining steps | `time_clock`, `frame_order`, `app_modes`, `final_adversarial` |
 | Input / UI claims | Edge latching first fixed step; focus loss clears stale input; modal/keyboard/pointer claims block gameplay; UI still sees raw input; previous-frame claim timing documented | `input_snapshot`, `input_actions`, `input_gate`, `frame_order`, Tesela adversarial tests |
 | Math / cameras | Right-handed +Y up, camera looks -Z, radians, linear color; projection depth range documented; reference vectors tested | `math_geometry`, `math_3d` |
-| Draw / render | Cross-realm commands use tagged wrappers/accessors; stable ordering by layer/depth/entity/sequence; 3D materials/capabilities/rejection declared honestly | `render_contract`, `render_3d_contract`, `vertical_3d`, raylib tests/smokes |
+| Draw / render | Cross-realm commands use tagged wrappers/accessors; stable ordering by layer/depth/entity/sequence; 3D materials/capabilities/rejection declared honestly | `render_contract`, `render_3d_contract`, `vertical_3d`, raylib tests, examples build |
 | Assets | Typed handles with generation codes; duplicate active requests deduplicated; stale completions/releases rejected; release marks non-ready immediately and queues host release; slot reuse changes generation; failed/loading/releasing states are explicit values | `asset_table`, `final_adversarial`, raylib asset tests |
 | Audio | Neutral commands and crossfade list; listener/spatial helpers specified; core performs no device or mixing work; adapters enforce voice limits and bus volumes | `audio_contract`, raylib audio contract test |
 | Headless / kit | Public pure packages with pinned locks; headless simulates input/time/assets/frames without window; kit systems take explicit pools only and never access private scene state | package tests and quickstart acceptance |
@@ -36,7 +36,7 @@ recoverable invalid input.
 - `pengu audit` passes for the root package and for every package/example with
   a lock: root (`0` external packages), headless (`1` — core), kit (`1` —
   core), raylib adapter (`2` — core + raylib), Tesela adapter (`2` — core +
-  Tesela), reference app, 3D vertical example, quickstart and template.
+  Tesela) and the flat `examples/` package (`3` — core + raylib + Tesela).
 - Pure packages (`orquium`, `orquium-headless`, `orquium-kit`,
   `orquium-tesela`) have `kind = "pengu"` and no native sources.
 - Native/FFI code is confined to `adapters/raylib/native/` (and the raylib
@@ -65,13 +65,8 @@ All commands were executed on the reference Linux environment after F8 changes:
 | `packages/kit` tests | 2 pass / 0 fail |
 | `adapters/raylib` pure tests | 4 pass / 0 fail |
 | `adapters/tesela` pure tests | 5 pass / 0 fail |
-| Tesela reference app model test | 1 pass / 0 fail |
 | JS target syntax checks | root 28/28, headless 2/2, kit 2/2 passed |
-| raylib Pong display/audio smoke | passed |
-| raylib quick-start display smoke | passed |
-| raylib + Tesela vertical 3D display smoke | passed |
-| Tesela reference app display smoke | passed |
-| Template `pengu check src/main.pengu` | passed |
+| Flat examples frozen install and build | 4 examples built |
 
 Native target is the primary validated target. JavaScript target checks cover
 the pure core tests and pure optional package tests; native adapters/window

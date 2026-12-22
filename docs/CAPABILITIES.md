@@ -46,8 +46,8 @@ verify explicit rejection paths.
 | `orquium` | pure core | Neutral contracts only; no window/GPU/audio device execution | Root unit/conformance/adversarial/integration tests + JS checks |
 | `orquium-headless` | pure simulated host | Scripted input, controlled fixed time, explicit asset events, frame recording/snapshots; no rendering/audio device | 2 package tests + quickstart headless acceptance |
 | `orquium-kit` | pure convenience | 2D components/systems over core pools; no backend or private-scene access | 2 package tests + kit benchmark |
-| `orquium-raylib` | C++ raylib adapter | 2D complete draw contract; basic 3D tiers/4 lights/256 instances; textures/fonts/primitives/material slots/shader profiles; spatial audio/crossfade/buses/voice limits; declared unsupported features rejected with diagnostics | 4 pure tests, Pong/3D/quickstart display smokes |
-| `orquium-tesela` | pure UI bridge | Input bridge, UiClaims extraction, Tesela render-command translation, persistent layer/intents, data-backed font metrics; no backend window/GPU ownership | 5 pure tests + reference app model test and display smoke |
+| `orquium-raylib` | C++ raylib adapter | 2D complete draw contract; basic 3D tiers/4 lights/256 instances; textures/fonts/primitives/material slots/shader profiles; spatial audio/crossfade/buses/voice limits; declared unsupported features rejected with diagnostics | 4 pure tests + flat examples build |
+| `orquium-tesela` | pure UI bridge | Input bridge, UiClaims extraction, Tesela render-command translation, persistent layer/intents, data-backed font metrics; no backend window/GPU ownership | 5 pure tests + `ui_counter.pengu` example build |
 
 ## 2. F6 raylib capability matrix
 

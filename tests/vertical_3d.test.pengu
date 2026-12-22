@@ -5,7 +5,7 @@
 invoke "std/test"
 invoke "std/math"
 invoke "../src/lib" as orquium
-invoke "../examples/vertical_3d/vertical_3d_scene" as vertical_scene
+invoke "../tests/support/reference/vertical_3d_scene" as vertical_scene
 
 create_vertical_assets = ( mut assets: orquium::AssetTable) -> void
   cube_mesh = assets.request_mesh("primitive:cube").value()

@@ -53,7 +53,7 @@ Before publishing a release outside this repository (explicit approval
 required):
 
 1. Confirm all gates in `docs/TEST_MATRIX.md` pass, including root, headless,
-   kit, raylib, Tesela, reference app, quickstarts and template checks.
+   kit, raylib, Tesela and the flat examples checks.
 2. Run all benchmarks and archive fresh results in `benchmarks/RESULTS.md`.
 3. Regenerate `docs/API.md` with `pengu doc`.
 4. Review `CHANGELOG.md`, `docs/AUDIT.md`, `docs/KNOWN_LIMITATIONS.md`, ADR

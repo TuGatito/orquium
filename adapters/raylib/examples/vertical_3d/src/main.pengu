@@ -1,6 +1,0 @@
-invoke "std/io"
-invoke "./vertical_app" as vertical_app
-
-main = -> void
-  summary = vertical_app::run_vertical_3d_session(-1)
-  io::println(vertical_app::vertical_3d_summary_text(summary))

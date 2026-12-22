@@ -4,7 +4,7 @@
 
 invoke "std/test"
 invoke "../src/lib" as orquium
-invoke "../examples/crud/save_model" as crud
+invoke "../tests/support/reference/save_model" as crud
 
 test_crud_and_validation = -> void
   mut document = crud::create_document(500)

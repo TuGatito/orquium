@@ -4,7 +4,7 @@
 invoke "std/time"
 invoke "std/io"
 invoke "../src/lib" as orquium
-invoke "../examples/pong/pong_scene" as pong
+invoke "../tests/support/reference/pong_scene" as pong
 invoke "./support/measurement" as measurement
 
 -- Minimal position component with explicit constructor.

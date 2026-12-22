@@ -8,7 +8,7 @@ runtime details and must never be serialized.
 
 Define explicit save runes (DTOs) containing only values: numbers, text,
 booleans, vectors of DTOs and plain omens when their shape is stable. The
-reference `examples/crud/save_model.pengu` defines `BuildingRecord` and
+reference `tests/support/reference/save_model.pengu` defines `BuildingRecord` and
 `WorldDocument`. A document has a schema version, gameplay fields and
 collections; it has no `EntityId`, pool or handle.
 

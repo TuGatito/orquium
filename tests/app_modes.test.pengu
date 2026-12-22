@@ -4,7 +4,7 @@
 
 invoke "std/test"
 invoke "../src/lib" as orquium
-invoke "../examples/application/application" as app
+invoke "../tests/support/reference/application" as app
 
 test_screen_lifecycle_and_persistent_state = -> void
   mut application = app::create_application()
