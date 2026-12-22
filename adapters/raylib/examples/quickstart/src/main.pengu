@@ -1,0 +1,12 @@
+-- Executable quick-start example entry point.
+--
+-- Run from the quickstart package directory with a display available:
+--   pengu run src/main.pengu
+-- Space toggles Menu/Play, WASD or arrows move in Play, Escape closes.
+
+invoke "std/io"
+invoke "./quickstart_app" as quickstart_app
+
+main = -> void
+  summary = quickstart_app::run_quickstart_session(-1)
+  io::println(quickstart_app::quickstart_summary_text(summary))

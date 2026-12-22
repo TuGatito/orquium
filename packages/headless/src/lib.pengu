@@ -1,0 +1,13 @@
+-- Public entry point for the pure orquium-headless package.
+--
+-- The package builds a simulated host on top of Orquium's neutral contracts.
+-- It never opens a window or an audio device. Applications remain responsible
+-- for their own frame loop and system calls; this package supplies scripted
+-- input, controlled time, asset completion events, frame recording and
+-- deterministic snapshot comparison.
+
+realm orquium_headless
+
+invoke "./hashing" as hashing
+invoke "./snapshot" as snapshot
+invoke "./host" as host_module

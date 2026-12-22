@@ -371,6 +371,52 @@ torch sound and Tesela HUD, runs six frames and asserts zero skipped draw/audio
 commands, spatial commands and ready assets. Manual verification steps are in
 `adapters/raylib/examples/vertical_3d/README.md`.
 
+## 3h. F7 headless, kit and quick-start tests (current)
+
+Headless package tests (`packages/headless/tests/`):
+
+| File | Covers |
+|---|---|
+| `headless_host.test.pengu` | Scripted input and fixed-step edge latching, controlled frame timing, asset success/failure script application and stale queue behavior, frame recording snapshots, digests and run comparison/mismatch indices |
+| `quickstart_headless.test.pengu` | Acceptance: kit quick-start scene runs without a window using scripted input, fixed steps, held movement, screen toggle, neutral draw extraction/recording |
+
+Kit package tests (`packages/kit/tests/`):
+
+| File | Covers |
+|---|---|
+| `kit_components.test.pengu` | Velocity movement/normalized directional input, sprite extraction/destination/layer/entity ordering, animation loop/stop/source rectangle, interpolation and tween loop/yoyo, camera smoothing/bounds/shake, box/circle collision and pair collection |
+| `quickstart.test.pengu` | Quick-start scene spawn, menu/play input gating, movement, draw commands, screen toggle and centralized pool/registry cleanup |
+
+Optional package and example commands:
+
+```sh
+cd packages/headless
+pengu install --frozen
+pengu check src/lib.pengu
+pengu test tests
+pengu fmt --check src tests
+pengu audit
+
+cd ../kit
+pengu install --frozen
+pengu check src/lib.pengu
+pengu test tests
+pengu fmt --check src tests examples benchmarks
+pengu audit
+pengu run benchmarks/kit_systems.pengu
+
+cd ../../adapters/raylib/examples/quickstart
+pengu install --frozen
+pengu build src/main.pengu
+pengu build src/smoke.pengu
+DISPLAY=:0 pengu run src/smoke.pengu
+
+cd ../../../../templates/game
+pengu install --frozen
+pengu check src/main.pengu
+pengu fmt --check src
+```
+
 ## 4. Required commands at each phase gate
 
 ```sh
@@ -398,9 +444,10 @@ pengu audit
 ```
 
 When production tests are added, `pengu test` runs all discovered
-`*.test.pengu` programs. Adapter packages run their own commands in their own
-repositories, with pinned dependency versions and the same neutral contract
-tests.
+`*.test.pengu` programs. Adapter packages and optional pure packages run their
+own commands in their own directories, with pinned dependency versions and the
+same neutral contract tests. The documented project template is checked and
+formatted; the quick-start raylib example has a bounded display smoke.
 
 ## 5. Rules for adding tests
 

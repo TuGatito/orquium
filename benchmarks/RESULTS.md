@@ -215,3 +215,39 @@ the template and times only `sort_render_3d_submissions` with a two-material
 `MaterialLibrary`. The stable merge sort separates opaque front-to-back and
 transparent back-to-front passes then applies layer/depth/sequence tie-breaks.
 Results are informational for this machine, not pass/fail thresholds.
+
+
+## F7 — Kit overlay baseline
+
+**Environment** (same machine as F2/F3/F6)
+
+- CPU: Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz
+- OS kernel: Linux 7.3.9-300.fc45.x86_64
+- Compiler: PenguScript 0.4.0, pengu toolchain 0.1.0
+- Native C++ compiler: g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+- Samples per metric: 5, no separate warmup
+- Target: native C++
+
+Command:
+
+```sh
+cd packages/kit
+pengu run benchmarks/kit_systems.pengu
+```
+
+| Operation | Size | Minimum ns/op | Mean ns/op |
+|---|---:|---:|---:|
+| kit `move_with_velocity` | 500 entities | 2,857.060 | 2,899.766 |
+| direct core movement loop | 500 entities | 2,788.198 | 2,904.157 |
+| kit `extract_sprite_draws` | 500 sprites | 12,274.034 | 12,562.548 |
+| direct core sprite extraction loop | 500 sprites | 11,597.942 | 11,899.082 |
+
+Checksum: `10000`.
+
+The movement comparison times the explicit `move_with_velocity` system against
+an inlined loop doing the same pool copy-out/compute/write-back work; the
+sprite comparison times kit extraction plus destination computation against
+the equivalent direct `DrawList.push_sprite` loop. Measured kit means stay
+close to the direct baselines (about 0.2% for movement and 5.6% for sprites on
+this run), with no hidden allocation or scene access introduced by the kit.
+Results are informational for this machine, not pass/fail thresholds.

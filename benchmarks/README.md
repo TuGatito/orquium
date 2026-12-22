@@ -38,7 +38,7 @@ added starting in F1.
 | Scene loop | `scene_loop.pengu` (F3) | Large lifecycle spawn, Pong fixed steps/extraction, queued command apply and event publish | Minimum and mean nanoseconds per operation |
 | Draw list | F2 (`benchmarks/frame_primitives.pengu`) | Append rectangles, stable sort 1k/5k commands | Time per command |
 | 3D submission sort | `render_3d_sort.pengu` (F6) | Deterministic opaque/transparent submission sort for 1k and 5k commands | Minimum and mean nanoseconds per submission |
-| Kit overlay | F7 | Same workload through core and through kit | Relative time |
+| Kit overlay | `packages/kit/benchmarks/kit_systems.pengu` (F7) | Movement and sprite extraction of 500 entities through kit systems vs equivalent direct core loops | Minimum and mean nanoseconds per operation |
 
 Adapter benchmarks are reported in their own packages because they depend on
 GPU, windowing and native toolchains. Core benchmark results remain comparable
@@ -57,6 +57,7 @@ benchmarks/
   scene_loop.pengu         F3 scene, Pong replay, command and event benchmark
   render_3d_sort.pengu     F6 deterministic 3D submission ordering benchmark
   support/                 shared measurement reporting helper
+  ../packages/kit/benchmarks/kit_systems.pengu  F7 kit vs direct core overlay benchmark
 ```
 
 Run current benchmarks with:
@@ -68,6 +69,7 @@ pengu run benchmarks/flow.pengu
 pengu run benchmarks/frame_primitives.pengu
 pengu run benchmarks/scene_loop.pengu
 pengu run benchmarks/render_3d_sort.pengu
+(cd packages/kit && pengu run benchmarks/kit_systems.pengu)
 ```
 
 A benchmark program imports core modules through the package and prints
@@ -81,6 +83,7 @@ checksum so timed work is consumed rather than optimized away.
 - F2 adds clock, input, assets and draw-list baselines.
 - F3 adds scene-loop baselines on the reference machine.
 - F6 adds deterministic 3D submission sorting baselines.
+- F7 adds kit-overlay baselines comparing kit systems with direct core loops.
 - Each phase gate records new results before the changelog and commit.
 - Benchmark baselines are informational unless a phase explicitly defines a
   target (for example O(1) amortized behavior, which is verified by scaling

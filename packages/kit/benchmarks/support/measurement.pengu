@@ -1,0 +1,36 @@
+-- Shared reporting helper for F1 benchmark programs.
+--
+-- Prints one raw sample line per measurement and a summary line with minimum
+-- and mean nanoseconds per operation. Timing values come from the standard
+-- monotonic clock; workloads consume their results through checksums so work
+-- is not removed as dead code.
+
+realm benchmark_support
+
+invoke "std/format"
+invoke "std/io"
+
+report_metric = (label: string, operation_count: size_t, samples: vector<int64_t>) -> void
+  if #samples == 0
+    return
+  first_sample_option = samples.get(size_t::from(0))
+  if first_sample_option.is_none()
+    return
+  mut smallest: int64_t = first_sample_option.value()
+  mut total: int64_t = 0
+  mut sample_index: size_t = 0
+  while sample_index < #samples
+    sample_option = samples.get(sample_index)
+    if sample_option.is_some()
+      sample_nanoseconds: int64_t = sample_option.value()
+      if sample_nanoseconds < smallest
+        smallest = sample_nanoseconds
+      total = total + sample_nanoseconds
+      io::println("#{label}_sample operations=#{operation_count} sample=#{sample_index} nanoseconds=#{sample_nanoseconds}")
+    sample_index = sample_index + size_t::from(1)
+  sample_count_double = (#samples) as double
+  operation_count_double = operation_count as double
+  mean_total = (total as double) / sample_count_double
+  mean_per_operation = mean_total / operation_count_double
+  minimum_per_operation = (smallest as double) / operation_count_double
+  io::println("#{label} operations=#{operation_count} samples=#{#samples} minimum_nanoseconds_per_operation=#{format::fixed(minimum_per_operation, 3)} mean_nanoseconds_per_operation=#{format::fixed(mean_per_operation, 3)}")

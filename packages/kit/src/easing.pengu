@@ -1,0 +1,26 @@
+-- Normalized 0..1 easing functions used by tweens and visual interpolation.
+
+realm orquium_kit
+
+invoke "orquium/src/lib" as orquium
+invoke "./constants" as constants
+
+-- Applies an easing code to a normalized progress value clamped to 0..1.
+apply_easing = (easing_code: int, progress: double) -> double
+  mut amount: double = progress
+  if amount < 0.0
+    amount = 0.0
+  if amount > 1.0
+    amount = 1.0
+  if easing_code == constants::easing_in_quad
+    return amount * amount
+  if easing_code == constants::easing_out_quad
+    return amount * (2.0 - amount)
+  if easing_code == constants::easing_in_out_quad
+    if amount < 0.5
+      return 2.0 * amount * amount
+    inverse = -2.0 * amount + 2.0
+    return 1.0 - (inverse * inverse) / 2.0
+  if easing_code == constants::easing_smoothstep
+    return amount * amount * (3.0 - 2.0 * amount)
+  amount

@@ -1,0 +1,135 @@
+-- Template scene: explicit pools, queued commands, centralized cleanup,
+-- deterministic fixed-step systems and neutral draw extraction.
+
+realm orquium_game_template
+
+invoke "orquium/src/lib" as orquium
+
+-- Player tuning data in world units per second.
+rune PlayerTag
+  speed: double
+
+  constructor(speed_units_per_second: double = 220.0)
+    @speed = speed_units_per_second
+
+-- Deferred changes applied once per frame at a visible point.
+omen GameCommand
+  SpawnPlayer
+  ResetScene
+  Despawn(orquium::EntityId)
+
+-- The scene owns all state explicitly. No runtime lookup or hidden hooks.
+rune GameScene
+  registry: orquium::EntityRegistry
+  transforms: orquium::Pool<orquium::Transform2D>
+  players: orquium::Pool<PlayerTag>
+  commands: orquium::Queue<GameCommand>
+  draw_commands: orquium::DrawList
+
+  constructor()
+    @registry = orquium::EntityRegistry(1, 1000)
+    @transforms = orquium::Pool<orquium::Transform2D>(1)
+    @players = orquium::Pool<PlayerTag>(1)
+    @commands = orquium::Queue<GameCommand>()
+    @draw_commands = orquium::DrawList()
+
+create_game_scene = -> GameScene
+  GameScene()
+
+-- Centralized spawn keeps registry and every pool consistent.
+spawn_player = ( mut scene: GameScene) -> orquium::EntityId?
+  entity_option = scene.registry.create()
+  if entity_option.is_none()
+    return none
+  entity: orquium::EntityId = entity_option.value()
+  transform = orquium::Transform2D(orquium::Vector2(240.0, 160.0), 0.0, orquium::Vector2(1.0, 1.0))
+  if not scene.transforms.insert(entity, transform)
+    scene.registry.destroy(entity)
+    return none
+  if not scene.players.insert(entity, PlayerTag())
+    scene.transforms.remove(entity)
+    scene.registry.destroy(entity)
+    return none
+  entity
+
+-- Centralized cleanup removes every component before destroying identity.
+despawn_entity = ( mut scene: GameScene, entity: orquium::EntityId) -> bool
+  scene.transforms.remove(entity)
+  scene.players.remove(entity)
+  scene.registry.destroy(entity)
+
+-- Applies queued commands up to the supplied budget. Stale commands are ignored.
+apply_commands = ( mut scene: GameScene, maximum_commands: int) -> int
+  mut processed: int = 0
+  mut command_option = scene.commands.pop()
+  while command_option.is_some() and processed < maximum_commands
+    command: GameCommand = command_option.value()
+    match command
+      when SpawnPlayer
+        spawned = spawn_player( mut scene)
+      when ResetScene
+        mut index: size_t = size_t::from(0)
+        while index < scene.transforms.length()
+          entity_option = scene.transforms.entity_at(index)
+          if entity_option.is_some()
+            entity: orquium::EntityId = entity_option.value()
+            removed = despawn_entity( mut scene, entity)
+          else
+            index = index + size_t::from(1)
+        spawned = spawn_player( mut scene)
+      when Despawn(entity)
+        removed = despawn_entity( mut scene, entity)
+    processed = processed + 1
+    command_option = scene.commands.pop()
+  processed
+
+apply_movement_system = ( mut scene: GameScene, input: orquium::InputSnapshot, delta_seconds: double) -> void
+  mut horizontal: double = 0.0
+  mut vertical: double = 0.0
+  if input.is_key_down(orquium::key_a) or input.is_key_down(orquium::key_left)
+    horizontal = horizontal - 1.0
+  if input.is_key_down(orquium::key_d) or input.is_key_down(orquium::key_right)
+    horizontal = horizontal + 1.0
+  if input.is_key_down(orquium::key_w) or input.is_key_down(orquium::key_up)
+    vertical = vertical + 1.0
+  if input.is_key_down(orquium::key_s) or input.is_key_down(orquium::key_down)
+    vertical = vertical - 1.0
+  mut direction = orquium::Vector2(horizontal, vertical)
+  if direction.length_squared() > 0.0
+    direction = direction.normalized()
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < scene.players.length()
+    entity_option = scene.players.entity_at(dense_index)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      player_option = scene.players.get(entity)
+      transform_option = scene.transforms.get(entity)
+      if player_option.is_some() and transform_option.is_some()
+        player: PlayerTag = player_option.value()
+        mut transform: orquium::Transform2D = transform_option.value()
+        transform.position = transform.position.added(direction.scaled(player.speed * delta_seconds))
+        scene.transforms.insert(entity, transform)
+    dense_index = dense_index + size_t::from(1)
+
+-- One fixed step in explicit order. Queue reset from Enter is deferred to next
+-- frame boundary by the caller instead of mutating mid-batch.
+step_scene = ( mut scene: GameScene, input: orquium::InputSnapshot, delta_seconds: double) -> void
+  apply_movement_system( mut scene, input, delta_seconds)
+
+-- Extracts neutral 2D draw commands. Backend adapters execute this list.
+render_scene = ( mut scene: GameScene) -> void
+  scene.draw_commands.clear()
+  scene.draw_commands.push_clear(orquium::Color(0.07, 0.09, 0.13, 1.0), -100)
+  scene.draw_commands.push_rectangle(orquium::Rectangle(0.0, 340.0, 800.0, 110.0), orquium::Color(0.12, 0.15, 0.2, 1.0), true, 0.0, 1.0, 0)
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < scene.transforms.length()
+    entity_option = scene.transforms.entity_at(dense_index)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      transform_option = scene.transforms.get(entity)
+      if transform_option.is_some()
+        transform: orquium::Transform2D = transform_option.value()
+        rectangle = orquium::Rectangle(transform.position.x, transform.position.y, 32.0, 32.0)
+        scene.draw_commands.push_rectangle(rectangle, orquium::Color(0.95, 0.62, 0.25, 1.0), true, 0.0, 1.0, 1, 0.0, entity)
+    dense_index = dense_index + size_t::from(1)
+  scene.draw_commands.sort_commands()

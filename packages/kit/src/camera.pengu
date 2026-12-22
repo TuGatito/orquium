@@ -1,0 +1,118 @@
+-- 2D follow-camera resource, bounds and deterministic shake helpers.
+
+realm orquium_kit
+
+invoke "std/math"
+invoke "orquium/src/lib" as orquium
+invoke "./constants" as constants
+
+-- Persistent follow-camera state expressed in world units.
+rune FollowCamera2D
+  center: orquium::Vector2
+  viewport_width: double
+  viewport_height: double
+  zoom: double
+  smoothing: double
+  bounds_enabled: bool
+  bounds_min: orquium::Vector2
+  bounds_max: orquium::Vector2
+  shake_amplitude: double
+  shake_remaining_seconds: double
+  shake_duration_seconds: double
+  shake_elapsed_seconds: double
+
+  constructor(viewport_width: double = 1280.0, viewport_height: double = 720.0, zoom: double = 1.0, smoothing: double = constants::default_camera_smoothing)
+    @center = orquium::Vector2()
+    @viewport_width = viewport_width
+    @viewport_height = viewport_height
+    @zoom = zoom
+    @smoothing = smoothing
+    @bounds_enabled = false
+    @bounds_min = orquium::Vector2()
+    @bounds_max = orquium::Vector2()
+    @shake_amplitude = 0.0
+    @shake_remaining_seconds = 0.0
+    @shake_duration_seconds = 0.0
+    @shake_elapsed_seconds = 0.0
+
+-- Enables or disables world bounds for the follow camera.
+set_camera_bounds = ( mut camera: FollowCamera2D, bounds_enabled: bool, minimum: orquium::Vector2, maximum: orquium::Vector2) -> void
+  camera.bounds_enabled = bounds_enabled
+  camera.bounds_min = minimum
+  camera.bounds_max = maximum
+
+-- Adds a deterministic shake for a finite duration.
+add_camera_shake = ( mut camera: FollowCamera2D, amplitude: double, duration_seconds: double) -> void
+  if amplitude < 0.0
+    camera.shake_amplitude = -amplitude
+  else
+    camera.shake_amplitude = amplitude
+  if duration_seconds < 0.0
+    camera.shake_duration_seconds = -duration_seconds
+  else
+    camera.shake_duration_seconds = duration_seconds
+  camera.shake_remaining_seconds = camera.shake_duration_seconds
+  camera.shake_elapsed_seconds = 0.0
+
+-- Advances smoothing, bounds clamping and shake timers.
+update_follow_camera = ( mut camera: FollowCamera2D, target: orquium::Vector2, delta_seconds: double) -> void
+  mut effective_delta: double = delta_seconds
+  if effective_delta < 0.0
+    effective_delta = 0.0
+  if camera.smoothing <= 0.0
+    camera.center = target
+  else
+    mut response: double = camera.smoothing * effective_delta
+    if response > 1.0
+      response = 1.0
+    camera.center = camera.center.lerped(target, response)
+  mut safe_zoom: double = camera.zoom
+  if safe_zoom <= 0.0
+    safe_zoom = 0.001
+  if camera.bounds_enabled
+    half_width = camera.viewport_width / (2.0 * safe_zoom)
+    half_height = camera.viewport_height / (2.0 * safe_zoom)
+    mut minimum_x = camera.bounds_min.x + half_width
+    mut maximum_x = camera.bounds_max.x - half_width
+    if minimum_x <= maximum_x
+      if camera.center.x < minimum_x
+        camera.center.x = minimum_x
+      if camera.center.x > maximum_x
+        camera.center.x = maximum_x
+    else
+      camera.center.x = (camera.bounds_min.x + camera.bounds_max.x) / 2.0
+    mut minimum_y = camera.bounds_min.y + half_height
+    mut maximum_y = camera.bounds_max.y - half_height
+    if minimum_y <= maximum_y
+      if camera.center.y < minimum_y
+        camera.center.y = minimum_y
+      if camera.center.y > maximum_y
+        camera.center.y = maximum_y
+    else
+      camera.center.y = (camera.bounds_min.y + camera.bounds_max.y) / 2.0
+  if camera.shake_remaining_seconds > 0.0
+    camera.shake_elapsed_seconds = camera.shake_elapsed_seconds + effective_delta
+    camera.shake_remaining_seconds = camera.shake_remaining_seconds - effective_delta
+    if camera.shake_remaining_seconds < 0.0
+      camera.shake_remaining_seconds = 0.0
+    if camera.shake_remaining_seconds == 0.0
+      camera.shake_elapsed_seconds = 0.0
+
+-- Returns the deterministic shake offset for the current follow-camera state.
+follow_camera_shake_offset = (camera: FollowCamera2D) -> orquium::Vector2
+  if camera.shake_remaining_seconds <= 0.0 or camera.shake_amplitude <= 0.0
+    return orquium::Vector2()
+  mut strength: double = 1.0
+  if camera.shake_duration_seconds > 0.0
+    strength = camera.shake_remaining_seconds / camera.shake_duration_seconds
+  phase = camera.shake_elapsed_seconds * 47.0
+  orquium::Vector2(math::sin(phase) * camera.shake_amplitude * strength, math::cos(phase * 1.31) * camera.shake_amplitude * strength)
+
+-- Builds a neutral core Camera2D from follow-camera state.
+camera2d_from_follow = (camera: FollowCamera2D) -> orquium::Camera2D
+  shake = follow_camera_shake_offset(camera)
+  offset = orquium::Vector2(camera.viewport_width / 2.0 + shake.x, camera.viewport_height / 2.0 + shake.y)
+  mut safe_zoom: double = camera.zoom
+  if safe_zoom <= 0.0
+    safe_zoom = 0.001
+  orquium::Camera2D(camera.center, offset, 0.0, safe_zoom)

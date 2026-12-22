@@ -1,0 +1,142 @@
+-- Basic 2D circle and axis-aligned box collision helpers.
+
+realm orquium_kit
+
+invoke "orquium/src/lib" as orquium
+
+-- Collider attached to an entity with Transform2D.
+rune Collider2D
+  offset: orquium::Vector2
+  half_extents: orquium::Vector2
+  circular: bool
+  layer_mask: int
+
+  constructor(offset: orquium::Vector2 = orquium::Vector2(), half_extents: orquium::Vector2 = orquium::Vector2(0.5, 0.5), circular: bool = false, layer_mask: int = 1)
+    @offset = offset
+    @half_extents = half_extents
+    @circular = circular
+    @layer_mask = layer_mask
+
+-- Detected overlapping identity pair. Optional storage keeps the rune
+-- default-constructible without exposing EntityId's private constructor.
+rune CollisionPair
+  private first_entity: orquium::EntityId?
+  private second_entity: orquium::EntityId?
+
+  constructor(first_entity: orquium::EntityId, second_entity: orquium::EntityId)
+    @first_entity = first_entity
+    @second_entity = second_entity
+
+enchanting CollisionPair
+  first = -> orquium::EntityId?
+    @first_entity
+
+  second = -> orquium::EntityId?
+    @second_entity
+
+-- World-space circle derived from a transform and collider.
+rune Circle2D
+  center: orquium::Vector2
+  radius: double
+
+  constructor(center: orquium::Vector2 = orquium::Vector2(), radius: double = 0.0)
+    @center = center
+    @radius = radius
+
+absolute_double = (value: double) -> double
+  if value < 0.0
+    return -value
+  value
+
+maximum_double = (first: double, second: double) -> double
+  if first > second
+    return first
+  second
+
+-- Returns the axis-aligned bounds of a collider in world space.
+collider_bounds = (transform: orquium::Transform2D, collider: Collider2D) -> orquium::Rectangle
+  center = transform.transformed_point(collider.offset)
+  scale_x = absolute_double(transform.scale.x)
+  scale_y = absolute_double(transform.scale.y)
+  mut half_width = collider.half_extents.x * scale_x
+  mut half_height = collider.half_extents.y * scale_y
+  if collider.circular
+    radius = collider.half_extents.x * maximum_double(scale_x, scale_y)
+    half_width = radius
+    half_height = radius
+  orquium::Rectangle(center.x - half_width, center.y - half_height, half_width * 2.0, half_height * 2.0)
+
+-- Returns the world-space circle for a circular collider.
+circle_collider = (transform: orquium::Transform2D, collider: Collider2D) -> Circle2D
+  center = transform.transformed_point(collider.offset)
+  scale_x = absolute_double(transform.scale.x)
+  scale_y = absolute_double(transform.scale.y)
+  radius = collider.half_extents.x * maximum_double(scale_x, scale_y)
+  Circle2D(center, radius)
+
+closest_point_on_rectangle = (rectangle: orquium::Rectangle, point: orquium::Vector2) -> orquium::Vector2
+  mut closest_x = point.x
+  if closest_x < rectangle.x
+    closest_x = rectangle.x
+  if closest_x > rectangle.right()
+    closest_x = rectangle.right()
+  mut closest_y = point.y
+  if closest_y < rectangle.y
+    closest_y = rectangle.y
+  if closest_y > rectangle.bottom()
+    closest_y = rectangle.bottom()
+  orquium::Vector2(closest_x, closest_y)
+
+-- Tests two transform/collider pairs for overlap.
+colliders_intersect = (first_transform: orquium::Transform2D, first_collider: Collider2D, second_transform: orquium::Transform2D, second_collider: Collider2D) -> bool
+  if first_collider.circular and second_collider.circular
+    first_circle = circle_collider(first_transform, first_collider)
+    second_circle = circle_collider(second_transform, second_collider)
+    combined_radius = first_circle.radius + second_circle.radius
+    return first_circle.center.distance_to(second_circle.center) <= combined_radius
+  if first_collider.circular
+    first_circle = circle_collider(first_transform, first_collider)
+    second_bounds = collider_bounds(second_transform, second_collider)
+    closest = closest_point_on_rectangle(second_bounds, first_circle.center)
+    return closest.distance_to(first_circle.center) <= first_circle.radius
+  if second_collider.circular
+    second_circle = circle_collider(second_transform, second_collider)
+    first_bounds = collider_bounds(first_transform, first_collider)
+    closest = closest_point_on_rectangle(first_bounds, second_circle.center)
+    return closest.distance_to(second_circle.center) <= second_circle.radius
+  first_bounds = collider_bounds(first_transform, first_collider)
+  second_bounds = collider_bounds(second_transform, second_collider)
+  first_bounds.intersects(second_bounds)
+
+-- Clears pairs and fills them with all overlapping pairs matching the layer
+-- mask. Pairs are emitted in dense-id order, first index before second index.
+detect_collision_pairs = (transforms: orquium::Pool<orquium::Transform2D>, colliders: orquium::Pool<Collider2D>, layer_mask: int, mut pairs: vector<CollisionPair>) -> size_t
+  pairs.clear()
+  mut pair_count: size_t = size_t::from(0)
+  mut first_index: size_t = size_t::from(0)
+  while first_index < colliders.length()
+    first_entity_option = colliders.entity_at(first_index)
+    if first_entity_option.is_some()
+      first_entity: orquium::EntityId = first_entity_option.value()
+      first_collider_option = colliders.get(first_entity)
+      first_transform_option = transforms.get(first_entity)
+      if first_collider_option.is_some() and first_transform_option.is_some()
+        first_collider: Collider2D = first_collider_option.value()
+        first_transform: orquium::Transform2D = first_transform_option.value()
+        mut second_index: size_t = first_index + size_t::from(1)
+        while second_index < colliders.length()
+          second_entity_option = colliders.entity_at(second_index)
+          if second_entity_option.is_some()
+            second_entity: orquium::EntityId = second_entity_option.value()
+            second_collider_option = colliders.get(second_entity)
+            second_transform_option = transforms.get(second_entity)
+            if second_collider_option.is_some() and second_transform_option.is_some()
+              second_collider: Collider2D = second_collider_option.value()
+              second_transform: orquium::Transform2D = second_transform_option.value()
+              layer_overlap = (first_collider.layer_mask & second_collider.layer_mask) & layer_mask
+              if layer_overlap != 0 and colliders_intersect(first_transform, first_collider, second_transform, second_collider)
+                pairs.push(CollisionPair(first_entity, second_entity))
+                pair_count = pair_count + size_t::from(1)
+          second_index = second_index + size_t::from(1)
+    first_index = first_index + size_t::from(1)
+  pair_count

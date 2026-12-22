@@ -1,0 +1,93 @@
+-- Previous/current transform interpolation for fixed-step games.
+
+realm orquium_kit
+
+invoke "orquium/src/lib" as orquium
+
+-- Stores the previous and current transform used by render interpolation.
+rune VisualInterpolation2D
+  previous: orquium::Transform2D
+  current: orquium::Transform2D
+
+  constructor(previous_transform: orquium::Transform2D = orquium::Transform2D(), current_transform: orquium::Transform2D = orquium::Transform2D())
+    @previous = previous_transform
+    @current = current_transform
+
+-- Prepares interpolation before fixed simulation. Existing entries shift
+-- their previous state to the current state; new entries start at the current
+-- transform. Call update_interpolation_current after systems move transforms.
+capture_previous_transforms = ( mut interpolations: orquium::Pool<VisualInterpolation2D>, transforms: orquium::Pool<orquium::Transform2D>) -> size_t
+  mut captured_count: size_t = size_t::from(0)
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < transforms.length()
+    entity_option = transforms.entity_at(dense_index)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      transform_option = transforms.get(entity)
+      existing_option = interpolations.get(entity)
+      if transform_option.is_some()
+        current: orquium::Transform2D = transform_option.value()
+        if existing_option.is_some()
+          existing: VisualInterpolation2D = existing_option.value()
+          interpolations.insert(entity, VisualInterpolation2D(existing.current, existing.current))
+        else
+          interpolations.insert(entity, VisualInterpolation2D(current, current))
+        captured_count = captured_count + size_t::from(1)
+    dense_index = dense_index + size_t::from(1)
+  captured_count
+
+-- Copies current transform state into interpolation after fixed simulation,
+-- keeping the previous state for render-time sampling.
+update_interpolation_current = ( mut interpolations: orquium::Pool<VisualInterpolation2D>, transforms: orquium::Pool<orquium::Transform2D>) -> size_t
+  mut updated_count: size_t = size_t::from(0)
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < transforms.length()
+    entity_option = transforms.entity_at(dense_index)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      transform_option = transforms.get(entity)
+      existing_option = interpolations.get(entity)
+      if transform_option.is_some() and existing_option.is_some()
+        current: orquium::Transform2D = transform_option.value()
+        existing: VisualInterpolation2D = existing_option.value()
+        interpolations.insert(entity, VisualInterpolation2D(existing.previous, current))
+        updated_count = updated_count + size_t::from(1)
+    dense_index = dense_index + size_t::from(1)
+  updated_count
+
+-- Samples an interpolated transform for a render alpha in 0..1.
+sample_interpolated_transform = (interpolation: VisualInterpolation2D, alpha: double) -> orquium::Transform2D
+  mut amount: double = alpha
+  if amount < 0.0
+    amount = 0.0
+  if amount > 1.0
+    amount = 1.0
+  position = interpolation.previous.position.lerped(interpolation.current.position, amount)
+  scale = interpolation.previous.scale.lerped(interpolation.current.scale, amount)
+  rotation = interpolation.previous.rotation_radians + (interpolation.current.rotation_radians - interpolation.previous.rotation_radians) * amount
+  orquium::Transform2D(position, rotation, scale)
+
+-- Returns a sampled transform for one entity, falling back to current state.
+sampled_transform_for_entity = (interpolations: orquium::Pool<VisualInterpolation2D>, transforms: orquium::Pool<orquium::Transform2D>, entity: orquium::EntityId, alpha: double) -> orquium::Transform2D?
+  interpolation_option = interpolations.get(entity)
+  if interpolation_option.is_some()
+    interpolation: VisualInterpolation2D = interpolation_option.value()
+    return sample_interpolated_transform(interpolation, alpha)
+  transform_option = transforms.get(entity)
+  if transform_option.is_some()
+    transform: orquium::Transform2D = transform_option.value()
+    return transform
+  none
+
+-- Inserts both the current transform and its interpolation state.
+insert_interpolated_transform = ( mut transforms: orquium::Pool<orquium::Transform2D>, mut interpolations: orquium::Pool<VisualInterpolation2D>, entity: orquium::EntityId, transform: orquium::Transform2D) -> bool
+  if not transforms.insert(entity, transform)
+    return false
+  interpolations.insert(entity, VisualInterpolation2D(transform, transform))
+  true
+
+-- Removes both the current transform and its interpolation state.
+remove_interpolated_transform = ( mut transforms: orquium::Pool<orquium::Transform2D>, mut interpolations: orquium::Pool<VisualInterpolation2D>, entity: orquium::EntityId) -> bool
+  removed_transform = transforms.remove(entity)
+  interpolations.remove(entity)
+  removed_transform

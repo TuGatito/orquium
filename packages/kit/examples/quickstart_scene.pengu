@@ -1,0 +1,119 @@
+-- Small readable quick-start scene built with orquium-kit.
+--
+-- The scene keeps its pools explicit, calls each system in a visible order and
+-- produces a neutral DrawList. Screen changes and entity cleanup are ordinary
+-- top-level functions; nothing is registered or discovered implicitly.
+
+realm orquium_kit_quickstart
+
+invoke "orquium/src/lib" as orquium
+invoke "../src/lib" as kit
+
+const player_speed_units_per_second: double = 120.0
+
+-- Two tiny screens: 0 menu, 1 play.
+rune QuickstartScene
+  registry: orquium::EntityRegistry
+  transforms: orquium::Pool<orquium::Transform2D>
+  velocities: orquium::Pool<kit::Velocity2D>
+  sprites: orquium::Pool<kit::SpriteRenderer>
+  interpolation: orquium::Pool<kit::VisualInterpolation2D>
+  camera: kit::FollowCamera2D
+  draw_commands: orquium::DrawList
+  screen_code: int
+  elapsed_frames: int64_t
+
+  constructor()
+    @registry = orquium::EntityRegistry(1, 1000)
+    @transforms = orquium::Pool<orquium::Transform2D>(1)
+    @velocities = orquium::Pool<kit::Velocity2D>(1)
+    @sprites = orquium::Pool<kit::SpriteRenderer>(1)
+    @interpolation = orquium::Pool<kit::VisualInterpolation2D>(1)
+    @camera = kit::FollowCamera2D(640.0, 360.0, 1.0, 8.0)
+    @draw_commands = orquium::DrawList()
+    @screen_code = 0
+    @elapsed_frames = int64_t::from(0)
+
+create_quickstart_scene = -> QuickstartScene
+  QuickstartScene()
+
+-- Spawns a centered player entity with transform, velocity, sprite and
+-- interpolation state. Returns none when registry or pool insertion fails.
+spawn_player = ( mut scene: QuickstartScene, texture: orquium::TextureHandle) -> orquium::EntityId?
+  entity_option = scene.registry.create()
+  if entity_option.is_none()
+    return none
+  entity: orquium::EntityId = entity_option.value()
+  transform = orquium::Transform2D(orquium::Vector2(), 0.0, orquium::Vector2(1.0, 1.0))
+  if not scene.transforms.insert(entity, transform)
+    scene.registry.destroy(entity)
+    return none
+  scene.velocities.insert(entity, kit::Velocity2D())
+  scene.sprites.insert(entity, kit::SpriteRenderer(texture, none, orquium::Vector2(32.0, 32.0), orquium::Color(), 0, 0.0, true))
+  scene.interpolation.insert(entity, kit::VisualInterpolation2D(transform, transform))
+  entity
+
+-- Centralized despawn removes every component before destroying identity.
+despawn_entity = ( mut scene: QuickstartScene, entity: orquium::EntityId) -> bool
+  scene.transforms.remove(entity)
+  scene.velocities.remove(entity)
+  scene.sprites.remove(entity)
+  scene.interpolation.remove(entity)
+  scene.registry.destroy(entity)
+
+-- Reads directional input into Velocity2D components.
+apply_input_system = ( mut scene: QuickstartScene, snapshot: orquium::InputSnapshot) -> void
+  direction = kit::directional_input(snapshot)
+  desired_velocity = direction.scaled(player_speed_units_per_second)
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < scene.velocities.length()
+    entity_option = scene.velocities.entity_at(dense_index)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      scene.velocities.insert(entity, kit::Velocity2D(desired_velocity))
+    dense_index = dense_index + size_t::from(1)
+
+-- One fixed step: visible system order, explicit synchronization.
+step_scene = ( mut scene: QuickstartScene, snapshot: orquium::InputSnapshot, delta_seconds: double) -> void
+  if snapshot.was_key_pressed(orquium::key_space)
+    if scene.screen_code == 0
+      scene.screen_code = 1
+    else
+      scene.screen_code = 0
+  kit::capture_previous_transforms( mut scene.interpolation, scene.transforms)
+  if scene.screen_code == 1
+    apply_input_system( mut scene, snapshot)
+    kit::move_with_velocity( mut scene.transforms, scene.velocities, delta_seconds)
+  kit::update_interpolation_current( mut scene.interpolation, scene.transforms)
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < scene.transforms.length()
+    entity_option = scene.transforms.entity_at(dense_index)
+    if entity_option.is_some()
+      transform_option = scene.transforms.get(entity_option.value())
+      if transform_option.is_some()
+        target: orquium::Transform2D = transform_option.value()
+        kit::update_follow_camera( mut scene.camera, target.position, delta_seconds)
+    dense_index = dense_index + size_t::from(1)
+  scene.elapsed_frames = scene.elapsed_frames + int64_t::from(1)
+
+-- Extracts a neutral frame: clear, camera view, interpolated sprites.
+render_scene = ( mut scene: QuickstartScene, interpolation_alpha: double) -> void
+  scene.draw_commands.clear()
+  scene.draw_commands.push_clear(orquium::Color(0.08, 0.1, 0.14, 1.0), -100)
+  scene.draw_commands.push_view_2d(kit::camera2d_from_follow(scene.camera), -10)
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < scene.sprites.length()
+    entity_option = scene.sprites.entity_at(dense_index)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      sprite_option = scene.sprites.get(entity)
+      sampled_option = kit::sampled_transform_for_entity(scene.interpolation, scene.transforms, entity, interpolation_alpha)
+      if sprite_option.is_some() and sampled_option.is_some()
+        sprite: kit::SpriteRenderer = sprite_option.value()
+        sampled: orquium::Transform2D = sampled_option.value()
+        if sprite.visible
+          destination = kit::sprite_destination_rectangle(sampled, sprite)
+          scene.draw_commands.push_sprite(sprite.texture, destination, sprite.source_rectangle, sprite.tint, sprite.layer, sprite.depth, entity)
+    dense_index = dense_index + size_t::from(1)
+  scene.draw_commands.push_end_view(0)
+  scene.draw_commands.sort_commands()

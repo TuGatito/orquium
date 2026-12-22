@@ -1,0 +1,61 @@
+-- Sprite component and draw extraction.
+--
+-- SpriteRenderer is plain data holding a neutral TextureHandle. Extraction
+-- copies values from explicit pools into a DrawList; it never mutates the
+-- component pools and preserves the owning entity identity for ordering.
+
+realm orquium_kit
+
+invoke "orquium/src/lib" as orquium
+
+-- Sprite drawing data attached to an entity with Transform2D.
+rune SpriteRenderer
+  texture: orquium::TextureHandle
+  source_rectangle: orquium::Rectangle?
+  size: orquium::Vector2
+  tint: orquium::Color
+  layer: int
+  depth: double
+  visible: bool
+
+  constructor(texture: orquium::TextureHandle, source_rectangle: orquium::Rectangle? = none, size: orquium::Vector2 = orquium::Vector2(1.0, 1.0), tint: orquium::Color = orquium::Color(), layer: int = 0, depth: double = 0.0, visible: bool = true)
+    @texture = texture
+    @source_rectangle = source_rectangle
+    @size = size
+    @tint = tint
+    @layer = layer
+    @depth = depth
+    @visible = visible
+
+-- Computes the centered destination rectangle for a transform and sprite.
+sprite_destination_rectangle = (transform: orquium::Transform2D, sprite: SpriteRenderer) -> orquium::Rectangle
+  mut scale_x: double = transform.scale.x
+  if scale_x < 0.0
+    scale_x = -scale_x
+  mut scale_y: double = transform.scale.y
+  if scale_y < 0.0
+    scale_y = -scale_y
+  width_pixels = sprite.size.x * scale_x
+  height_pixels = sprite.size.y * scale_y
+  orquium::Rectangle(transform.position.x - width_pixels / 2.0, transform.position.y - height_pixels / 2.0, width_pixels, height_pixels)
+
+-- Pushes one sprite command for every visible entity with Transform2D and
+-- SpriteRenderer. Returns the number of commands pushed.
+extract_sprite_draws = ( mut draw_list: orquium::DrawList, transforms: orquium::Pool<orquium::Transform2D>, sprites: orquium::Pool<SpriteRenderer>, layer_offset: int = 0) -> size_t
+  mut pushed_count: size_t = size_t::from(0)
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < sprites.length()
+    entity_option = sprites.entity_at(dense_index)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      sprite_option = sprites.get(entity)
+      transform_option = transforms.get(entity)
+      if sprite_option.is_some() and transform_option.is_some()
+        sprite: SpriteRenderer = sprite_option.value()
+        transform: orquium::Transform2D = transform_option.value()
+        if sprite.visible
+          destination = sprite_destination_rectangle(transform, sprite)
+          draw_list.push_sprite(sprite.texture, destination, sprite.source_rectangle, sprite.tint, layer_offset + sprite.layer, sprite.depth, entity)
+          pushed_count = pushed_count + size_t::from(1)
+    dense_index = dense_index + size_t::from(1)
+  pushed_count

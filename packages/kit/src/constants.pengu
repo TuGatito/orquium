@@ -1,0 +1,15 @@
+-- Kit tuning and easing codes.
+--
+-- Constants live in a separate realm so rune methods can call them without
+-- hitting the same-realm code-generation limitation documented in Orquium's
+-- language notes.
+
+realm orquium_kit_constants
+
+const easing_linear: int = 0
+const easing_in_quad: int = 1
+const easing_out_quad: int = 2
+const easing_in_out_quad: int = 3
+const easing_smoothstep: int = 4
+const default_tween_duration_seconds: double = 0.25
+const default_camera_smoothing: double = 10.0

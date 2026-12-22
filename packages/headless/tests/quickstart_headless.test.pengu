@@ -1,0 +1,57 @@
+-- Acceptance test: an application using orquium-kit runs without a window
+-- under orquium-headless scripted input and controlled fixed time.
+
+invoke "std/test"
+invoke "orquium/src/lib" as orquium
+invoke "../src/lib" as headless
+invoke "../../kit/examples/quickstart_scene" as quickstart
+
+test_quickstart_runs_headless = -> void
+  mut assets = orquium::AssetTable()
+  texture = assets.request_texture("player").value()
+  assets.complete_load(orquium::asset_kind_texture, texture.code(), true, "")
+  mut scene = quickstart::create_quickstart_scene()
+  player_option = quickstart::spawn_player( mut scene, texture)
+  test::is_some(player_option, "player created")
+  player: orquium::EntityId = player_option.value()
+
+  mut headless_host = headless::HeadlessHost(0.25, 4, 1.0)
+  mut first_frame = headless::focused_snapshot(640, 360)
+  first_frame.set_key(orquium::key_space, true)
+  first_frame.set_key(orquium::key_d, true)
+  headless_host.queue_input(first_frame)
+  mut second_frame = headless::focused_snapshot(640, 360)
+  second_frame.set_key_down(orquium::key_d, true)
+  headless_host.queue_input(second_frame)
+  claims = orquium::UiClaims()
+
+  headless_host.begin_frame(0.25, claims, false)
+  step_option = headless_host.next_step()
+  test::is_some(step_option, "fixed step available from headless host")
+  if step_option.is_some()
+    step: orquium::StepTiming = step_option.value()
+    fixed_input = headless_host.fixed_step_input(step.step_index)
+    quickstart::step_scene( mut scene, fixed_input, step.delta_seconds)
+  test::equal(scene.screen_code, 1, "space edge switched to play")
+  positioned: orquium::Transform2D = scene.transforms.get(player).value()
+  test::equal(positioned.position.x, 30.0, "headless input moved player")
+
+  headless_host.begin_frame(0.25, claims, false)
+  second_step = headless_host.next_step()
+  if second_step.is_some()
+    step: orquium::StepTiming = second_step.value()
+    fixed_input = headless_host.fixed_step_input(step.step_index)
+    quickstart::step_scene( mut scene, fixed_input, step.delta_seconds)
+  moved_again: orquium::Transform2D = scene.transforms.get(player).value()
+  test::equal(moved_again.position.x, 60.0, "held key moves without release")
+
+  quickstart::render_scene( mut scene, headless_host.timing().interpolation_alpha)
+  test::is_true(scene.draw_commands.length() >= 3, "neutral draw list produced")
+  mut output = orquium::FrameOutput()
+  output.draw_commands.push_clear(orquium::Color(0.08, 0.1, 0.14, 1.0), -100)
+  headless_host.record_frame(output)
+  test::equal(headless_host.recorded_frame_count(), size_t::from(1), "frame recorded")
+  test::is_true(headless::host_snapshot_at(headless_host, size_t::from(0)).is_some(), "recorded snapshot available")
+
+main = -> void
+  test_quickstart_runs_headless()

@@ -1,0 +1,117 @@
+-- Headless host, asset scripting, frame recording and run comparison tests.
+
+invoke "std/test"
+invoke "orquium/src/lib" as orquium
+invoke "../src/lib" as headless
+
+build_reference_output = ( mut assets: orquium::AssetTable, draw_offset: double) -> orquium::FrameOutput
+  mut output = orquium::FrameOutput()
+  output.draw_commands.push_clear(orquium::Color(0.1, 0.2, 0.3, 1.0), -100)
+  output.draw_commands.push_rectangle(orquium::Rectangle(draw_offset, 10.0, 40.0, 20.0), orquium::Color(1.0, 0.5, 0.25, 1.0), true, 0.0, 1.0, 0)
+  output.draw_commands.push_text(orquium::TextDrawCommand().font, "hello", orquium::Vector2(8.0, 12.0), 16.0, orquium::Color(), 0, 0.0, none)
+  texture = assets.request_texture("player").value()
+  output.audio_commands.play_sound(assets.request_sound("beep").value(), 0.8, 1.0, 0.0, 0, false)
+  requests = assets.take_requests()
+  for request in requests
+    output.add_asset_request(request)
+  output.request_quit()
+  output.diagnostics.skipped_draw_command_count = 2
+  output
+
+test_scripted_input_and_fixed_steps = -> void
+  mut headless_host = headless::HeadlessHost(0.125, 4, 1.0)
+  mut first_snapshot = headless::focused_snapshot(640, 360)
+  first_snapshot.set_key(orquium::key_d, true)
+  headless_host.queue_input(first_snapshot)
+  mut second_snapshot = headless::focused_snapshot(640, 360)
+  second_snapshot.set_key_down(orquium::key_d, true)
+  headless_host.queue_input(second_snapshot)
+  claims = orquium::UiClaims()
+
+  zero_timing = headless_host.begin_frame(0.0625, claims, false)
+  test::equal(zero_timing.step_count, 0, "first frame accumulates without step")
+  variable_input = headless_host.variable_input()
+  test::is_true(variable_input.was_key_pressed(orquium::key_d), "variable input sees edge")
+  test::is_none(headless_host.next_step(), "no step on zero-step frame")
+
+  one_timing = headless_host.begin_frame(0.0625, claims, false)
+  test::equal(one_timing.step_count, 1, "second frame runs one fixed step")
+  step_option = headless_host.next_step()
+  test::is_some(step_option, "step available")
+  if step_option.is_some()
+    step: orquium::StepTiming = step_option.value()
+    fixed_input = headless_host.fixed_step_input(step.step_index)
+    test::is_true(fixed_input.was_key_pressed(orquium::key_d), "latched press reaches first fixed step")
+    test::is_true(fixed_input.is_key_down(orquium::key_d), "held key reaches first fixed step")
+  test::equal(headless_host.started_frames(), int64_t::from(2), "two frames started")
+  test::equal(headless_host.completed_steps(), int64_t::from(1), "one completed step")
+
+test_asset_event_script = -> void
+  mut assets = orquium::AssetTable()
+  texture = assets.request_texture("hero").value()
+  sound = assets.request_sound("hit").value()
+  requests = assets.take_requests()
+  mut script = headless::AssetEventScript()
+  test::is_true(script.apply_all( mut assets) == 0, "empty script applies nothing")
+  for request in requests
+    if request.kind.is_texture()
+      script.stage_success(request)
+    else
+      script.stage_failure(request, "missing sound")
+  test::equal(script.event_count(), size_t::from(2), "two events staged")
+  applied = script.apply_all( mut assets)
+  test::equal(applied, 2, "two events applied")
+  test::is_true(assets.is_ready(texture.code()), "texture ready after success")
+  test::is_true(assets.is_failed(sound.code()), "sound failed after failure")
+  test::is_true(assets.asset_error(sound.code()) == "missing sound", "failure message stored")
+  stale = script.apply_next( mut assets)
+  test::is_false(stale, "empty queue reports no next event")
+
+test_recording_and_run_comparison = -> void
+  mut assets = orquium::AssetTable()
+  mut first_host = headless::HeadlessHost()
+  mut second_host = headless::HeadlessHost()
+  first_output = build_reference_output( mut assets, 1.0)
+  second_output = build_reference_output( mut assets, 1.0)
+  different_output = build_reference_output( mut assets, 2.0)
+  first_host.record_frame(first_output)
+  first_host.record_frame(different_output)
+  second_host.record_frame(first_output)
+  second_host.record_frame(second_output)
+
+  snapshot = headless::host_snapshot_at(first_host, size_t::from(0)).value()
+  test::equal(snapshot.draw_command_count, size_t::from(3), "snapshot counts draw commands")
+  test::equal(snapshot.audio_command_count, size_t::from(1), "snapshot counts audio commands")
+  test::equal(snapshot.host_request_count, size_t::from(1), "snapshot counts host requests")
+  test::equal(snapshot.skipped_draw_command_count, 2, "snapshot carries diagnostics")
+
+  same_comparison = headless::compare_hosts(first_host, second_host)
+  test::is_false(same_comparison.matches, "different second frame detected")
+  test::is_true(same_comparison.has_mismatch, "mismatch flag set")
+  test::equal(same_comparison.first_mismatch_index, int64_t::from(1), "first mismatch index")
+  test::equal(same_comparison.left_frame_count, size_t::from(2), "left frame count")
+  test::equal(same_comparison.right_frame_count, size_t::from(2), "right frame count")
+
+  mut third_host = headless::HeadlessHost()
+  third_host.record_frame(first_output)
+  third_host.record_frame(second_output)
+  match_comparison = headless::compare_hosts(second_host, third_host)
+  test::is_true(match_comparison.matches, "identical runs match")
+  test::is_false(match_comparison.has_mismatch, "no mismatch on identical runs")
+  test::equal(match_comparison.first_mismatch_index, int64_t::from(-1), "no mismatch index")
+
+  single_comparison = headless::compare_hosts(first_host, third_host)
+  test::is_false(single_comparison.matches, "length differences for first two frames fail")
+
+  mut recorder = headless::FrameRecorder()
+  recorder.record(second_output)
+  recorder.record(second_output)
+  standalone_comparison = headless::compare_recorders(recorder, recorder)
+  test::is_true(standalone_comparison.matches, "standalone recorder matches itself")
+  test::equal(recorder.frame_count(), size_t::from(2), "recorder stores frames")
+  test::is_true(headless::make_snapshot(second_output).draw_digest != int64_t::from(0), "draw digest bounded and nonzero")
+
+main = -> void
+  test_scripted_input_and_fixed_steps()
+  test_asset_event_script()
+  test_recording_and_run_comparison()

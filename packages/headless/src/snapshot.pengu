@@ -1,0 +1,469 @@
+-- Deterministic frame snapshot and comparison values.
+--
+-- A FrameSnapshot projects the observable parts of a FrameOutput into stable
+-- integers and a bounded digest. Two runs can be compared without windows,
+-- devices or platform-specific values.
+
+realm orquium_headless
+
+invoke "orquium/src/lib" as orquium
+invoke "./hashing" as hashing
+
+-- Stable summary of one recorded FrameOutput.
+rune FrameSnapshot
+  draw_command_count: size_t
+  audio_command_count: size_t
+  asset_request_count: size_t
+  asset_release_count: size_t
+  host_request_count: size_t
+  skipped_draw_command_count: int
+  skipped_audio_command_count: int
+  stale_asset_event_count: int
+  ui_modal_active: bool
+  draw_digest: int64_t
+  audio_digest: int64_t
+  asset_digest: int64_t
+  host_request_digest: int64_t
+  digest: int64_t
+
+  constructor()
+    @draw_command_count = size_t::from(0)
+    @audio_command_count = size_t::from(0)
+    @asset_request_count = size_t::from(0)
+    @asset_release_count = size_t::from(0)
+    @host_request_count = size_t::from(0)
+    @skipped_draw_command_count = 0
+    @skipped_audio_command_count = 0
+    @stale_asset_event_count = 0
+    @ui_modal_active = false
+    @draw_digest = int64_t::from(0)
+    @audio_digest = int64_t::from(0)
+    @asset_digest = int64_t::from(0)
+    @host_request_digest = int64_t::from(0)
+    @digest = int64_t::from(0)
+
+-- Result of comparing two recorded frame streams.
+rune FrameComparison
+  matches: bool
+  first_mismatch_index: int64_t
+  has_mismatch: bool
+  left_frame_count: size_t
+  right_frame_count: size_t
+  left_digest: int64_t
+  right_digest: int64_t
+
+  constructor()
+    @matches = true
+    @first_mismatch_index = int64_t::from(-1)
+    @has_mismatch = false
+    @left_frame_count = size_t::from(0)
+    @right_frame_count = size_t::from(0)
+    @left_digest = int64_t::from(0)
+    @right_digest = int64_t::from(0)
+
+hash_rectangle = (current_digest: int64_t, rectangle: orquium::Rectangle) -> int64_t
+  mut result = hashing::mix_double(current_digest, rectangle.x)
+  result = hashing::mix_double(result, rectangle.y)
+  result = hashing::mix_double(result, rectangle.width)
+  result = hashing::mix_double(result, rectangle.height)
+  result
+
+hash_color = (current_digest: int64_t, color: orquium::Color) -> int64_t
+  mut result = hashing::mix_double(current_digest, color.red)
+  result = hashing::mix_double(result, color.green)
+  result = hashing::mix_double(result, color.blue)
+  result = hashing::mix_double(result, color.alpha)
+  result
+
+hash_vector2 = (current_digest: int64_t, vector: orquium::Vector2) -> int64_t
+  mut result = hashing::mix_double(current_digest, vector.x)
+  result = hashing::mix_double(result, vector.y)
+  result
+
+hash_vector3 = (current_digest: int64_t, vector: orquium::Vector3) -> int64_t
+  mut result = hashing::mix_double(current_digest, vector.x)
+  result = hashing::mix_double(result, vector.y)
+  result = hashing::mix_double(result, vector.z)
+  result
+
+hash_transform3d = (current_digest: int64_t, transform: orquium::Transform3D) -> int64_t
+  mut result = hash_vector3(current_digest, transform.position)
+  result = hashing::mix_double(result, transform.rotation.x)
+  result = hashing::mix_double(result, transform.rotation.y)
+  result = hashing::mix_double(result, transform.rotation.z)
+  result = hashing::mix_double(result, transform.rotation.w)
+  result = hash_vector3(result, transform.scale)
+  result
+
+hash_draw_command = (current_digest: int64_t, command: orquium::DrawCommand, layer: int, depth: double, sequence: int64_t) -> int64_t
+  mut result = hashing::mix_integer(current_digest, int64_t::from(layer))
+  result = hashing::mix_double(result, depth)
+  result = hashing::mix_integer(result, sequence)
+  sprite_option = command.as_sprite()
+  if sprite_option.is_some()
+    sprite: orquium::SpriteDrawCommand = sprite_option.value()
+    result = hashing::mix_integer(result, int64_t::from(1))
+    result = hashing::mix_integer(result, sprite.texture.code())
+    result = hash_rectangle(result, sprite.destination_rectangle)
+    result = hash_color(result, sprite.tint)
+    if sprite.source_rectangle.is_some()
+      source: orquium::Rectangle = sprite.source_rectangle.value()
+      result = hashing::mix_integer(result, int64_t::from(1))
+      result = hash_rectangle(result, source)
+    else
+      result = hashing::mix_integer(result, int64_t::from(0))
+    return result
+  rectangle_option = command.as_rectangle()
+  if rectangle_option.is_some()
+    rectangle_command: orquium::RectangleDrawCommand = rectangle_option.value()
+    result = hashing::mix_integer(result, int64_t::from(2))
+    result = hash_rectangle(result, rectangle_command.rectangle)
+    result = hash_color(result, rectangle_command.color)
+    result = hashing::mix_boolean(result, rectangle_command.filled)
+    result = hashing::mix_double(result, rectangle_command.corner_radius)
+    result = hashing::mix_double(result, rectangle_command.outline_thickness)
+    return result
+  circle_option = command.as_circle()
+  if circle_option.is_some()
+    circle_command: orquium::CircleDrawCommand = circle_option.value()
+    result = hashing::mix_integer(result, int64_t::from(3))
+    result = hash_vector2(result, circle_command.center)
+    result = hashing::mix_double(result, circle_command.radius)
+    result = hash_color(result, circle_command.color)
+    result = hashing::mix_boolean(result, circle_command.filled)
+    return result
+  line_option = command.as_line()
+  if line_option.is_some()
+    line_command: orquium::LineDrawCommand = line_option.value()
+    result = hashing::mix_integer(result, int64_t::from(4))
+    result = hash_vector2(result, line_command.start)
+    result = hash_vector2(result, line_command.end)
+    result = hash_color(result, line_command.color)
+    result = hashing::mix_double(result, line_command.thickness)
+    return result
+  text_option = command.as_text()
+  if text_option.is_some()
+    text_command: orquium::TextDrawCommand = text_option.value()
+    result = hashing::mix_integer(result, int64_t::from(5))
+    result = hashing::mix_integer(result, text_command.font.code())
+    result = hashing::mix_string(result, text_command.text)
+    result = hash_vector2(result, text_command.position)
+    result = hashing::mix_double(result, text_command.font_size)
+    result = hash_color(result, text_command.color)
+    return result
+  view_2d_option = command.as_view_2d()
+  if view_2d_option.is_some()
+    view_2d: orquium::View2DDrawCommand = view_2d_option.value()
+    result = hashing::mix_integer(result, int64_t::from(6))
+    result = hash_vector2(result, view_2d.camera.target)
+    result = hash_vector2(result, view_2d.camera.offset)
+    result = hashing::mix_double(result, view_2d.camera.rotation_radians)
+    result = hashing::mix_double(result, view_2d.camera.zoom)
+    return result
+  if command.is_end_view()
+    return hashing::mix_integer(result, int64_t::from(7))
+  scissor_option = command.as_scissor()
+  if scissor_option.is_some()
+    scissor: orquium::ScissorDrawCommand = scissor_option.value()
+    result = hashing::mix_integer(result, int64_t::from(8))
+    result = hash_rectangle(result, scissor.rectangle)
+    return result
+  if command.is_clear_scissor()
+    return hashing::mix_integer(result, int64_t::from(9))
+  render_target_option = command.as_render_target()
+  if render_target_option.is_some()
+    render_target: orquium::RenderTargetDrawCommand = render_target_option.value()
+    result = hashing::mix_integer(result, int64_t::from(10))
+    result = hashing::mix_integer(result, render_target.target.code())
+    return result
+  if command.is_end_render_target()
+    return hashing::mix_integer(result, int64_t::from(11))
+  clear_option = command.as_clear()
+  if clear_option.is_some()
+    clear_command: orquium::ClearDrawCommand = clear_option.value()
+    result = hashing::mix_integer(result, int64_t::from(12))
+    result = hash_color(result, clear_command.color)
+    return result
+  blend_option = command.as_blend_mode()
+  if blend_option.is_some()
+    blend: orquium::BlendModeDrawCommand = blend_option.value()
+    result = hashing::mix_integer(result, int64_t::from(13))
+    result = hashing::mix_integer(result, int64_t::from(blend.mode.code()))
+    return result
+  view_3d_option = command.as_view_3d()
+  if view_3d_option.is_some()
+    view_3d: orquium::View3DDrawCommand = view_3d_option.value()
+    result = hashing::mix_integer(result, int64_t::from(14))
+    result = hash_vector3(result, view_3d.camera.position)
+    result = hash_vector3(result, view_3d.camera.target)
+    result = hash_vector3(result, view_3d.camera.up)
+    result = hashing::mix_double(result, view_3d.camera.field_of_view_radians)
+    result = hashing::mix_double(result, view_3d.camera.near_plane)
+    result = hashing::mix_double(result, view_3d.camera.far_plane)
+    if view_3d.viewport.is_some()
+      viewport: orquium::Rectangle = view_3d.viewport.value()
+      result = hashing::mix_integer(result, int64_t::from(1))
+      result = hash_rectangle(result, viewport)
+    else
+      result = hashing::mix_integer(result, int64_t::from(0))
+    return result
+  mesh_option = command.as_mesh()
+  if mesh_option.is_some()
+    mesh_command: orquium::MeshDrawCommand = mesh_option.value()
+    result = hashing::mix_integer(result, int64_t::from(15))
+    result = hashing::mix_integer(result, mesh_command.mesh.code())
+    result = hashing::mix_integer(result, mesh_command.material.code())
+    result = hash_transform3d(result, mesh_command.transform)
+    return result
+  instanced_option = command.as_instanced_mesh()
+  if instanced_option.is_some()
+    instanced: orquium::InstancedMeshDrawCommand = instanced_option.value()
+    result = hashing::mix_integer(result, int64_t::from(16))
+    result = hashing::mix_integer(result, instanced.mesh.code())
+    result = hashing::mix_integer(result, instanced.material.code())
+    result = hashing::mix_size(result, #instanced.transforms)
+    for transform in instanced.transforms
+      result = hash_transform3d(result, transform)
+    return result
+  directional_option = command.as_directional_light()
+  if directional_option.is_some()
+    directional: orquium::DirectionalLightDrawCommand = directional_option.value()
+    result = hashing::mix_integer(result, int64_t::from(17))
+    result = hash_vector3(result, directional.direction)
+    result = hash_color(result, directional.color)
+    result = hashing::mix_double(result, directional.intensity)
+    return result
+  point_option = command.as_point_light()
+  if point_option.is_some()
+    point: orquium::PointLightDrawCommand = point_option.value()
+    result = hashing::mix_integer(result, int64_t::from(18))
+    result = hash_vector3(result, point.position)
+    result = hash_color(result, point.color)
+    result = hashing::mix_double(result, point.intensity)
+    result = hashing::mix_double(result, point.range)
+    return result
+  spot_option = command.as_spot_light()
+  if spot_option.is_some()
+    spot: orquium::SpotLightDrawCommand = spot_option.value()
+    result = hashing::mix_integer(result, int64_t::from(19))
+    result = hash_vector3(result, spot.position)
+    result = hash_vector3(result, spot.direction)
+    result = hash_color(result, spot.color)
+    result = hashing::mix_double(result, spot.intensity)
+    result = hashing::mix_double(result, spot.range)
+    result = hashing::mix_double(result, spot.inner_angle_radians)
+    result = hashing::mix_double(result, spot.outer_angle_radians)
+    return result
+  if command.is_clear_depth()
+    return hashing::mix_integer(result, int64_t::from(20))
+  result
+
+hash_draw_list = (draw_list: orquium::DrawList) -> int64_t
+  mut result = hashing::mix_size(int64_t::from(0), draw_list.length())
+  mut index: size_t = size_t::from(0)
+  while index < draw_list.length()
+    command_option = draw_list.command_at(index)
+    if command_option.is_some()
+      command: orquium::DrawCommand = command_option.value()
+      layer = draw_list.layer_at(index).value_or(0)
+      depth = draw_list.depth_at(index).value_or(0.0)
+      sequence = draw_list.sequence_at(index).value_or(int64_t::from(0))
+      result = hash_draw_command(result, command, layer, depth, sequence)
+    index = index + size_t::from(1)
+  result
+
+hash_audio_frame = (audio_frame: orquium::AudioFrame) -> int64_t
+  mut result = hashing::mix_size(int64_t::from(0), audio_frame.length())
+  mut index: size_t = size_t::from(0)
+  while index < audio_frame.length()
+    command_option = audio_frame.command_at(index)
+    if command_option.is_some()
+      command: orquium::AudioCommand = command_option.value()
+      play_sound_option = command.as_play_sound()
+      if play_sound_option.is_some()
+        play_sound: orquium::SoundPlayCommand = play_sound_option.value()
+        result = hashing::mix_integer(result, int64_t::from(1))
+        result = hashing::mix_integer(result, play_sound.sound.code())
+        result = hashing::mix_double(result, play_sound.volume)
+        result = hashing::mix_double(result, play_sound.pitch)
+        result = hashing::mix_double(result, play_sound.pan)
+        result = hashing::mix_integer(result, int64_t::from(play_sound.bus))
+        result = hashing::mix_boolean(result, play_sound.loop)
+      else
+        play_music_option = command.as_play_music()
+        if play_music_option.is_some()
+          play_music: orquium::MusicPlayCommand = play_music_option.value()
+          result = hashing::mix_integer(result, int64_t::from(2))
+          result = hashing::mix_integer(result, play_music.music.code())
+          result = hashing::mix_double(result, play_music.volume)
+          result = hashing::mix_double(result, play_music.fade_in_seconds)
+          result = hashing::mix_boolean(result, play_music.loop)
+        else
+          crossfade_option = command.as_crossfade_music()
+          if crossfade_option.is_some()
+            crossfade: orquium::MusicCrossfadeCommand = crossfade_option.value()
+            result = hashing::mix_integer(result, int64_t::from(3))
+            result = hashing::mix_integer(result, crossfade.music.code())
+            result = hashing::mix_double(result, crossfade.volume)
+            result = hashing::mix_double(result, crossfade.incoming_fade_seconds)
+            result = hashing::mix_double(result, crossfade.outgoing_fade_seconds)
+            result = hashing::mix_boolean(result, crossfade.loop)
+          else
+            stop_sound_option = command.as_stop_sound()
+            if stop_sound_option.is_some()
+              stop_sound: orquium::SoundStopCommand = stop_sound_option.value()
+              result = hashing::mix_integer(result, int64_t::from(4))
+              result = hashing::mix_integer(result, stop_sound.sound.code())
+              result = hashing::mix_double(result, stop_sound.fade_out_seconds)
+            else
+              stop_music_option = command.as_stop_music()
+              if stop_music_option.is_some()
+                stop_music: orquium::MusicStopCommand = stop_music_option.value()
+                result = hashing::mix_integer(result, int64_t::from(5))
+                result = hashing::mix_double(result, stop_music.fade_out_seconds)
+              else
+                pause_option = command.as_pause()
+                if pause_option.is_some()
+                  pause: orquium::PauseAudioCommand = pause_option.value()
+                  result = hashing::mix_integer(result, int64_t::from(6))
+                  result = hashing::mix_boolean(result, pause.paused)
+                else
+                  bus_option = command.as_bus_volume()
+                  if bus_option.is_some()
+                    bus: orquium::BusVolumeCommand = bus_option.value()
+                    result = hashing::mix_integer(result, int64_t::from(7))
+                    result = hashing::mix_integer(result, int64_t::from(bus.bus))
+                    result = hashing::mix_double(result, bus.volume)
+                    result = hashing::mix_double(result, bus.fade_seconds)
+                  else
+                    listener_option = command.as_listener()
+                    if listener_option.is_some()
+                      listener: orquium::ListenerCommand = listener_option.value()
+                      result = hashing::mix_integer(result, int64_t::from(8))
+                      result = hash_vector3(result, listener.position)
+                      result = hash_vector3(result, listener.forward)
+                      result = hash_vector3(result, listener.up)
+                    else
+                      spatial_option = command.as_play_spatial_sound()
+                      if spatial_option.is_some()
+                        spatial: orquium::SpatialSoundPlayCommand = spatial_option.value()
+                        result = hashing::mix_integer(result, int64_t::from(9))
+                        result = hashing::mix_integer(result, spatial.sound.code())
+                        result = hash_vector3(result, spatial.position)
+                        result = hashing::mix_double(result, spatial.volume)
+                        result = hashing::mix_double(result, spatial.pitch)
+                        result = hashing::mix_double(result, spatial.minimum_distance)
+                        result = hashing::mix_double(result, spatial.maximum_distance)
+                        result = hashing::mix_integer(result, int64_t::from(spatial.bus))
+    index = index + size_t::from(1)
+  result
+
+hash_asset_requests = (requests: vector<orquium::AssetRequest>) -> int64_t
+  mut result = hashing::mix_size(int64_t::from(0), #requests)
+  for request in requests
+    result = hashing::mix_integer(result, int64_t::from(request.kind.code()))
+    result = hashing::mix_integer(result, request.handle_code)
+    result = hashing::mix_string(result, request.key)
+  result
+
+hash_asset_releases = (releases: vector<orquium::AssetRelease>) -> int64_t
+  mut result = hashing::mix_size(int64_t::from(0), #releases)
+  for release in releases
+    result = hashing::mix_integer(result, int64_t::from(release.kind.code()))
+    result = hashing::mix_integer(result, release.handle_code)
+  result
+
+hash_host_requests = (requests: vector<orquium::HostRequest>) -> int64_t
+  mut result = hashing::mix_size(int64_t::from(0), #requests)
+  for request in requests
+    result = hashing::mix_boolean(result, request.is_quit())
+    cursor_option = request.as_cursor_request()
+    if cursor_option.is_some()
+      cursor: orquium::CursorRequest = cursor_option.value()
+      result = hashing::mix_integer(result, int64_t::from(1))
+      result = hashing::mix_boolean(result, cursor.visible)
+      result = hashing::mix_boolean(result, cursor.captured)
+    else
+      result = hashing::mix_integer(result, int64_t::from(0))
+  result
+
+-- Projects one FrameOutput into a FrameSnapshot.
+make_frame_snapshot = (output: orquium::FrameOutput) -> FrameSnapshot
+  mut snapshot = FrameSnapshot()
+  snapshot.draw_command_count = output.draw_commands.length()
+  snapshot.audio_command_count = output.audio_commands.length()
+  snapshot.asset_request_count = #output.asset_requests
+  snapshot.asset_release_count = #output.asset_releases
+  snapshot.host_request_count = #output.host_requests
+  snapshot.skipped_draw_command_count = output.diagnostics.skipped_draw_command_count
+  snapshot.skipped_audio_command_count = output.diagnostics.skipped_audio_command_count
+  snapshot.stale_asset_event_count = output.diagnostics.stale_asset_event_count
+  snapshot.ui_modal_active = output.diagnostics.ui_modal_active
+  snapshot.draw_digest = hash_draw_list(output.draw_commands)
+  snapshot.audio_digest = hash_audio_frame(output.audio_commands)
+  asset_request_digest = hash_asset_requests(output.asset_requests)
+  asset_release_digest = hash_asset_releases(output.asset_releases)
+  snapshot.asset_digest = hashing::mix_integer(asset_request_digest, asset_release_digest)
+  snapshot.host_request_digest = hash_host_requests(output.host_requests)
+  mut digest = hashing::mix_size(int64_t::from(0), snapshot.draw_command_count)
+  digest = hashing::mix_size(digest, snapshot.audio_command_count)
+  digest = hashing::mix_integer(digest, snapshot.draw_digest)
+  digest = hashing::mix_integer(digest, snapshot.audio_digest)
+  digest = hashing::mix_integer(digest, snapshot.asset_digest)
+  digest = hashing::mix_integer(digest, snapshot.host_request_digest)
+  digest = hashing::mix_integer(digest, int64_t::from(snapshot.skipped_draw_command_count))
+  digest = hashing::mix_integer(digest, int64_t::from(snapshot.skipped_audio_command_count))
+  digest = hashing::mix_integer(digest, int64_t::from(snapshot.stale_asset_event_count))
+  digest = hashing::mix_boolean(digest, snapshot.ui_modal_active)
+  snapshot.digest = digest
+  snapshot
+
+-- Returns true when both outputs have equal snapshots.
+frame_outputs_match = (first: orquium::FrameOutput, second: orquium::FrameOutput) -> bool
+  first_snapshot = make_frame_snapshot(first)
+  second_snapshot = make_frame_snapshot(second)
+  first_snapshot.digest == second_snapshot.digest
+
+-- Faster record comparison when digests are compared directly.
+frame_matches_snapshot = (first: orquium::FrameOutput, second_snapshot: FrameSnapshot) -> bool
+  make_frame_snapshot(first).digest == second_snapshot.digest
+
+-- Compares two recorded frame streams frame by frame.
+compare_recorded_outputs = (first_frames: vector<orquium::FrameOutput>, second_frames: vector<orquium::FrameOutput>) -> FrameComparison
+  mut comparison = FrameComparison()
+  comparison.left_frame_count = #first_frames
+  comparison.right_frame_count = #second_frames
+  mut combined_digest = int64_t::from(0)
+  mut index: size_t = size_t::from(0)
+  while index < #first_frames and index < #second_frames
+    first_frame_option = first_frames.get(index)
+    second_frame_option = second_frames.get(index)
+    if first_frame_option.is_some() and second_frame_option.is_some()
+      first_frame: orquium::FrameOutput = first_frame_option.value()
+      second_frame: orquium::FrameOutput = second_frame_option.value()
+      first_snapshot = make_frame_snapshot(first_frame)
+      second_snapshot = make_frame_snapshot(second_frame)
+      combined_digest = hashing::mix_integer(combined_digest, first_snapshot.digest)
+      if first_snapshot.digest != second_snapshot.digest and not comparison.has_mismatch
+        comparison.has_mismatch = true
+        comparison.matches = false
+        comparison.first_mismatch_index = int64_t::from(int::try_from(int64_t::from(index)).value_or(0))
+    index = index + size_t::from(1)
+  if #first_frames != #second_frames
+    comparison.has_mismatch = true
+    comparison.matches = false
+    if not(#first_frames < #second_frames)
+      comparison.first_mismatch_index = int64_t::from(int::try_from(int64_t::from(#second_frames)).value_or(0))
+    else
+      comparison.first_mismatch_index = int64_t::from(int::try_from(int64_t::from(#first_frames)).value_or(0))
+  comparison.left_digest = combined_digest
+  mut second_digest = int64_t::from(0)
+  index = size_t::from(0)
+  while index < #second_frames
+    second_frame_option = second_frames.get(index)
+    if second_frame_option.is_some()
+      second_frame: orquium::FrameOutput = second_frame_option.value()
+      second_digest = hashing::mix_integer(second_digest, make_frame_snapshot(second_frame).digest)
+    index = index + size_t::from(1)
+  comparison.right_digest = second_digest
+  comparison

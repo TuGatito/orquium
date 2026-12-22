@@ -1,0 +1,26 @@
+-- Public entry point for the optional pure orquium-kit package.
+--
+-- The kit contains small data components, explicit systems and helpers built
+-- only on Orquium's public neutral contracts. It has no backend dependency,
+-- never accesses private scene pools and never hides system ordering.
+
+realm orquium_kit
+
+invoke "./constants" as constants
+invoke "./easing" as easing
+invoke "./velocity" as velocity
+invoke "./sprite_renderer" as sprite_renderer
+invoke "./animation" as animation
+invoke "./interpolation" as interpolation
+invoke "./tween" as tween
+invoke "./camera" as camera
+invoke "./collision" as collision
+
+-- Public easing codes and defaults used by kit components.
+const easing_linear: int = constants::easing_linear
+const easing_in_quad: int = constants::easing_in_quad
+const easing_out_quad: int = constants::easing_out_quad
+const easing_in_out_quad: int = constants::easing_in_out_quad
+const easing_smoothstep: int = constants::easing_smoothstep
+const default_tween_duration_seconds: double = constants::default_tween_duration_seconds
+const default_camera_smoothing: double = constants::default_camera_smoothing

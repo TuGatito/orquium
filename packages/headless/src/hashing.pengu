@@ -1,0 +1,48 @@
+-- Deterministic bounded frame fingerprint hashing.
+--
+-- The hash is only a compact comparison aid for tests and replay checks. It
+-- uses a small prime modulus and signed 64-bit safe arithmetic so C++ and
+-- JavaScript builds stay deterministic without overflow.
+
+realm orquium_headless_hashing
+
+invoke "std/double" as double_module
+invoke "std/string"
+invoke "std/math"
+
+const digest_modulus: int64_t = 1000000007
+const digest_mix_multiplier: int64_t = 131
+const double_hash_scale: double = 1000.0
+const double_hash_limit: double = 1000000000.0
+
+-- Mixes one signed integer into a running digest.
+mix_integer = (current_digest: int64_t, value: int64_t) -> int64_t
+  mut normalized: int64_t = value % digest_modulus
+  if normalized < int64_t::from(0)
+    normalized = normalized + digest_modulus
+  mixed: int64_t = (current_digest * digest_mix_multiplier + normalized) % digest_modulus
+  mixed
+
+-- Mixes one size_t value into a running digest.
+mix_size = (current_digest: int64_t, value: size_t) -> int64_t
+  mix_integer(current_digest, int64_t::from(value))
+
+-- Mixes one double value with fixed-point precision into a running digest.
+mix_double = (current_digest: int64_t, value: double) -> int64_t
+  scaled = math::clamp(value * double_hash_scale, -double_hash_limit, double_hash_limit)
+  converted = scaled.to_int().value_or(0)
+  mix_integer(current_digest, int64_t::from(converted))
+
+-- Mixes one boolean value into a running digest.
+mix_boolean = (current_digest: int64_t, value: bool) -> int64_t
+  if value
+    mix_integer(current_digest, int64_t::from(1))
+  else
+    mix_integer(current_digest, int64_t::from(0))
+
+-- Mixes string character codes into a running digest.
+mix_string = (current_digest: int64_t, value: string) -> int64_t
+  mut result = mix_size(current_digest, value.char_count())
+  for character in value.chars()
+    result = mix_integer(result, int64_t::from(character as int))
+  result

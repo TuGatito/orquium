@@ -1,0 +1,312 @@
+-- Public scripted headless host primitives.
+--
+-- HeadlessHost combines the core FixedClock, InputGate and a scripted input
+-- track. It does not own the application loop or invoke user systems: tests
+-- and tools call begin_frame, consume fixed steps and variable input, then
+-- record a FrameOutput. Asset events are delivered explicitly to an AssetTable.
+
+realm orquium_headless
+
+invoke "orquium/src/lib" as orquium
+invoke "./snapshot" as snapshot_module
+
+-- Builds a focused input snapshot with a viewport for tests.
+focused_snapshot = (width_pixels: int = 1280, height_pixels: int = 720) -> orquium::InputSnapshot
+  mut input_snapshot = orquium::InputSnapshot()
+  input_snapshot.set_viewport(width_pixels, height_pixels)
+  input_snapshot.set_focus( true)
+  input_snapshot
+
+-- Ordered track of scripted InputSnapshot values.
+rune ScriptedInput
+  private snapshots: vector<orquium::InputSnapshot>
+  private cursor: size_t
+
+  constructor()
+    @snapshots = []
+    @cursor = size_t::from(0)
+
+enchanting ScriptedInput
+  mut add = (input_snapshot: orquium::InputSnapshot) -> void
+    @snapshots.push(input_snapshot)
+
+  snapshot_count = -> size_t
+    #@snapshots
+
+  snapshot_at = (index: size_t) -> orquium::InputSnapshot?
+    @snapshots.get(index)
+
+  cursor_position = -> size_t
+    @cursor
+
+  mut reset = -> void
+    @cursor = size_t::from(0)
+
+  mut clear = -> void
+    @snapshots.clear()
+    @cursor = size_t::from(0)
+
+  -- Consumes the next scripted snapshot, or returns the supplied fallback.
+  mut next_snapshot = (fallback: orquium::InputSnapshot) -> orquium::InputSnapshot
+    if @cursor < #@snapshots
+      snapshot_option = @snapshots.get(@cursor)
+      @cursor = @cursor + size_t::from(1)
+      if snapshot_option.is_some()
+        selected: orquium::InputSnapshot = snapshot_option.value()
+        return selected
+    fallback
+
+-- One scripted asset completion event delivered to an AssetTable.
+rune AssetCompletionEvent
+  kind: orquium::AssetKind
+  handle_code: int64_t
+  succeeded: bool
+  error_message: string
+  private valid: bool
+
+  constructor(kind: orquium::AssetKind = orquium::asset_kind_texture, handle_code: int64_t = int64_t::from(0), succeeded: bool = true, error_message: string = "")
+    @kind = kind
+    @handle_code = handle_code
+    @succeeded = succeeded
+    @error_message = error_message
+    @valid = handle_code != int64_t::from(0)
+
+enchanting AssetCompletionEvent
+  is_valid = -> bool
+    @valid
+
+-- Ordered queue of asset completion events for explicit host delivery.
+rune AssetEventScript
+  private events: vector<AssetCompletionEvent>
+
+  constructor()
+    @events = []
+
+enchanting AssetEventScript
+  mut stage_completion = (kind: orquium::AssetKind, handle_code: int64_t, succeeded: bool, error_message: string) -> void
+    @events.push(AssetCompletionEvent(kind, handle_code, succeeded, error_message))
+
+  mut stage_success = (request: orquium::AssetRequest) -> void
+    @events.push(AssetCompletionEvent(request.kind, request.handle_code, true, ""))
+
+  mut stage_failure = (request: orquium::AssetRequest, error_message: string) -> void
+    @events.push(AssetCompletionEvent(request.kind, request.handle_code, false, error_message))
+
+  event_count = -> size_t
+    #@events
+
+  event_at = (index: size_t) -> AssetCompletionEvent?
+    @events.get(index)
+
+  mut clear = -> void
+    @events.clear()
+
+  -- Applies the next staged event to an AssetTable. Returns true when applied.
+  mut apply_next = ( mut asset_table: orquium::AssetTable) -> bool
+    first_option = @events.get(size_t::from(0))
+    if first_option.is_none()
+      return false
+    first: AssetCompletionEvent = first_option.value()
+    applied = asset_table.complete_load(first.kind, first.handle_code, first.succeeded, first.error_message)
+    @events.remove_at(size_t::from(0))
+    applied
+
+  -- Applies all currently staged events in order. Returns the applied count.
+  mut apply_all = ( mut asset_table: orquium::AssetTable) -> int
+    mut applied_count: int = 0
+    mut next_event = @events.get(size_t::from(0))
+    while next_event.is_some()
+      event: AssetCompletionEvent = next_event.value()
+      if asset_table.complete_load(event.kind, event.handle_code, event.succeeded, event.error_message)
+        applied_count = applied_count + 1
+      @events.remove_at(size_t::from(0))
+      next_event = @events.get(size_t::from(0))
+    applied_count
+
+-- Records a frame stream and exposes deterministic snapshots.
+rune FrameRecorder
+  private recorded_frames: vector<orquium::FrameOutput>
+
+  constructor()
+    @recorded_frames = []
+
+enchanting FrameRecorder
+  mut record = (output: orquium::FrameOutput) -> void
+    @recorded_frames.push(output)
+
+  frame_count = -> size_t
+    #@recorded_frames
+
+  frame_at = (index: size_t) -> orquium::FrameOutput?
+    @recorded_frames.get(index)
+
+  mut clear = -> void
+    @recorded_frames.clear()
+
+-- Simulated host state combining scripted input, deterministic fixed time and
+-- frame recording. No window, audio device or platform event queue is opened.
+rune HeadlessHost
+  private fixed_clock: orquium::FixedClock
+  private input_gate: orquium::InputGate
+  private scripted_input: ScriptedInput
+  private recorder: FrameRecorder
+  private current_timing: orquium::FrameTiming
+  private viewport_width_value: int
+  private viewport_height_value: int
+  private started_frame_count: int64_t
+
+  constructor(fixed_step_seconds: double = 0.016666666666666666, maximum_steps: int = 8, maximum_frame_delta_seconds: double = 0.25)
+    @fixed_clock = orquium::FixedClock(fixed_step_seconds, maximum_steps, maximum_frame_delta_seconds)
+    @input_gate = orquium::InputGate()
+    @scripted_input = ScriptedInput()
+    @recorder = FrameRecorder()
+    @current_timing = orquium::FrameTiming()
+    @viewport_width_value = 1280
+    @viewport_height_value = 720
+    @started_frame_count = int64_t::from(0)
+
+enchanting HeadlessHost
+  mut set_viewport = (width_pixels: int, height_pixels: int) -> void
+    @viewport_width_value = width_pixels
+    @viewport_height_value = height_pixels
+
+  mut queue_input = (input_snapshot: orquium::InputSnapshot) -> void
+    @scripted_input.add(input_snapshot)
+
+  mut clear_scripted_input = -> void
+    @scripted_input.clear()
+
+  -- Begins a frame using the next scripted snapshot or a focused default.
+  mut begin_frame = (frame_delta_seconds: double, claims: orquium::UiClaims, modal_override: bool) -> orquium::FrameTiming
+    mut fallback = orquium::InputSnapshot()
+    fallback.set_viewport(@viewport_width_value, @viewport_height_value)
+    fallback.set_focus( true)
+    raw_snapshot = @scripted_input.next_snapshot(fallback)
+    @input_gate.begin_frame(raw_snapshot, claims, modal_override)
+    timing = @fixed_clock.begin_frame(frame_delta_seconds)
+    @current_timing = timing
+    @started_frame_count = @started_frame_count + int64_t::from(1)
+    timing
+
+  -- Begins a frame with an explicit raw snapshot instead of the script track.
+  mut begin_frame_with_snapshot = (frame_delta_seconds: double, raw_snapshot: orquium::InputSnapshot, claims: orquium::UiClaims, modal_override: bool) -> orquium::FrameTiming
+    @input_gate.begin_frame(raw_snapshot, claims, modal_override)
+    timing = @fixed_clock.begin_frame(frame_delta_seconds)
+    @current_timing = timing
+    @started_frame_count = @started_frame_count + int64_t::from(1)
+    timing
+
+  started_frames = -> int64_t
+    @started_frame_count
+
+  timing = -> orquium::FrameTiming
+    @current_timing
+
+  mut next_step = -> orquium::StepTiming?
+    @fixed_clock.next_step()
+
+  mut fixed_step_input = (step_index: int) -> orquium::InputSnapshot
+    @input_gate.fixed_step_input(step_index)
+
+  variable_input = -> orquium::InputSnapshot
+    @input_gate.gameplay_input()
+
+  gameplay_input = -> orquium::InputSnapshot
+    @input_gate.gameplay_input()
+
+  ui_input = -> orquium::InputSnapshot
+    @input_gate.ui_input()
+
+  mut reset_input_latches = -> void
+    @input_gate.reset_latches()
+
+  mut pause_clock = -> void
+    @fixed_clock.pause()
+
+  mut resume_clock = -> void
+    @fixed_clock.resume()
+
+  mut reset_clock = -> void
+    @fixed_clock.reset()
+
+  completed_steps = -> int64_t
+    @fixed_clock.completed_steps()
+
+  discarded_seconds = -> double
+    @fixed_clock.discarded_seconds()
+
+  mut record_frame = (output: orquium::FrameOutput) -> void
+    @recorder.record(output)
+
+  recorded_frame_count = -> size_t
+    @recorder.frame_count()
+
+  recorded_frame_at = (index: size_t) -> orquium::FrameOutput?
+    @recorder.frame_at(index)
+
+  mut clear_recorded_frames = -> void
+    @recorder.clear()
+
+-- Records one frame output into a standalone recorder.
+record_output = ( mut recorder: FrameRecorder, output: orquium::FrameOutput) -> void
+  recorder.record(output)
+
+-- Returns a deterministic snapshot of one frame output.
+make_snapshot = (output: orquium::FrameOutput) -> FrameSnapshot
+  snapshot_module::make_frame_snapshot(output)
+
+-- Returns the snapshot for one recorded frame, or none when out of range.
+recorder_snapshot_at = (recorder: FrameRecorder, index: size_t) -> FrameSnapshot?
+  frame_option = recorder.frame_at(index)
+  if frame_option.is_none()
+    return none
+  frame: orquium::FrameOutput = frame_option.value()
+  snapshot_module::make_frame_snapshot(frame)
+
+-- Returns the snapshot for one Host frame, or none when out of range.
+host_snapshot_at = (headless_host: HeadlessHost, index: size_t) -> FrameSnapshot?
+  frame_option = headless_host.recorded_frame_at(index)
+  if frame_option.is_none()
+    return none
+  frame: orquium::FrameOutput = frame_option.value()
+  snapshot_module::make_frame_snapshot(frame)
+
+-- Compares two standalone recorders.
+compare_recorders = (first: FrameRecorder, second: FrameRecorder) -> FrameComparison
+  mut first_frames: vector<orquium::FrameOutput> = []
+  mut second_frames: vector<orquium::FrameOutput> = []
+  mut index: size_t = size_t::from(0)
+  while index < first.frame_count()
+    frame_option = first.frame_at(index)
+    if frame_option.is_some()
+      frame: orquium::FrameOutput = frame_option.value()
+      first_frames.push(frame)
+    index = index + size_t::from(1)
+  index = size_t::from(0)
+  while index < second.frame_count()
+    frame_option = second.frame_at(index)
+    if frame_option.is_some()
+      frame: orquium::FrameOutput = frame_option.value()
+      second_frames.push(frame)
+    index = index + size_t::from(1)
+  snapshot_module::compare_recorded_outputs(first_frames, second_frames)
+
+-- Compares two HeadlessHost recordings.
+compare_hosts = (first: HeadlessHost, second: HeadlessHost) -> FrameComparison
+  mut first_frames: vector<orquium::FrameOutput> = []
+  mut second_frames: vector<orquium::FrameOutput> = []
+  mut index: size_t = size_t::from(0)
+  while index < first.recorded_frame_count()
+    frame_option = first.recorded_frame_at(index)
+    if frame_option.is_some()
+      frame: orquium::FrameOutput = frame_option.value()
+      first_frames.push(frame)
+    index = index + size_t::from(1)
+  index = size_t::from(0)
+  while index < second.recorded_frame_count()
+    frame_option = second.recorded_frame_at(index)
+    if frame_option.is_some()
+      frame: orquium::FrameOutput = frame_option.value()
+      second_frames.push(frame)
+    index = index + size_t::from(1)
+  snapshot_module::compare_recorded_outputs(first_frames, second_frames)

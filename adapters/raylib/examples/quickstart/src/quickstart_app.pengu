@@ -1,0 +1,93 @@
+-- Quick-start example application over raylib.
+--
+-- Uses the explicit kit scene from packages/kit and the public raylib adapter.
+-- A/D or arrows move in Play, Space toggles Menu/Play, Escape closes.
+
+realm orquium_quickstart_example
+
+invoke "std/io" as io
+invoke "orquium/src/lib" as orquium
+invoke "../../../../../packages/kit/src/lib" as kit
+invoke "../../../../../packages/kit/examples/quickstart_scene" as quickstart
+invoke "../../../src/lib" as raylib_adapter
+
+rune QuickstartRunSummary
+  frames: int
+  draw_commands: size_t
+  skipped_draw_commands: int
+  screen_code: int
+  player_x: double
+  texture_ready: bool
+
+  constructor()
+    @frames = 0
+    @draw_commands = size_t::from(0)
+    @skipped_draw_commands = 0
+    @screen_code = 0
+    @player_x = 0.0
+    @texture_ready = false
+
+quickstart_summary_text = (summary: QuickstartRunSummary) -> string
+  "frames=#{summary.frames} draw_commands=#{summary.draw_commands} skipped_draw=#{summary.skipped_draw_commands} screen=#{summary.screen_code} player_x=#{summary.player_x} texture=#{summary.texture_ready}"
+
+run_quickstart_session = (maximum_frames: int) -> QuickstartRunSummary
+  window = raylib_adapter::open_raylib_window(800, 450, "Orquium Quickstart")
+  raylib_adapter::set_window_target_fps(window, 60)
+  device = raylib_adapter::open_raylib_audio_device()
+  mut adapter_host = raylib_adapter::RaylibHost()
+  mut assets = orquium::AssetTable()
+  texture: orquium::TextureHandle = assets.request_texture("assets/player.png").value()
+  initial_requests = assets.take_requests()
+  initial_completions = raylib_adapter::process_asset_requests( mut adapter_host, window, device, initial_requests)
+  mut completion_index: size_t = size_t::from(0)
+  while completion_index < #initial_completions
+    completion: raylib_adapter::AssetLoadCompletion = initial_completions[completion_index]
+    raylib_adapter::apply_asset_completion( mut assets, completion)
+    completion_index = completion_index + size_t::from(1)
+
+  mut summary = QuickstartRunSummary()
+  summary.texture_ready = assets.is_ready(texture.code())
+  mut scene = quickstart::create_quickstart_scene()
+  player_option = quickstart::spawn_player( mut scene, texture)
+  mut clock = orquium::FixedClock()
+  mut gate = orquium::InputGate()
+  mut claims = orquium::UiClaims()
+  mut frame_output = orquium::FrameOutput()
+  frame_output.capabilities = raylib_adapter::raylib_capabilities()
+  mut frame_counter: int = 0
+
+  while not raylib_adapter::window_should_close(window) and(maximum_frames < 0 or frame_counter < maximum_frames)
+    frame_delta = raylib_adapter::raylib_frame_delta_seconds()
+    timing = clock.begin_frame(frame_delta)
+    raw_input = raylib_adapter::capture_raylib_input(window)
+    gate.begin_frame(raw_input, claims, false)
+    frame_output.clear_frame()
+
+    mut step_option = clock.next_step()
+    while step_option.is_some()
+      step: orquium::StepTiming = step_option.value()
+      step_input = gate.fixed_step_input(step.step_index)
+      quickstart::step_scene( mut scene, step_input, step.delta_seconds)
+      step_option = clock.next_step()
+
+    quickstart::render_scene( mut scene, timing.interpolation_alpha)
+    frame_output.draw_commands = scene.draw_commands
+    raylib_adapter::render_frame( mut adapter_host, window, assets, frame_output.draw_commands, mut frame_output.diagnostics)
+    summary.frames = summary.frames + 1
+    summary.draw_commands = scene.draw_commands.length()
+    summary.skipped_draw_commands = frame_output.diagnostics.skipped_draw_command_count
+    frame_counter = frame_counter + 1
+
+  summary.screen_code = scene.screen_code
+  if player_option.is_some()
+    frame_output.clear_frame()
+    player: orquium::EntityId = player_option.value()
+    transform_option = scene.transforms.get(player)
+    if transform_option.is_some()
+      transform: orquium::Transform2D = transform_option.value()
+      summary.player_x = transform.position.x
+  summary
+
+main = -> void
+  summary = run_quickstart_session(-1)
+  io::println(quickstart_summary_text(summary))

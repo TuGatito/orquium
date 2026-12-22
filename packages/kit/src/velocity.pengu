@@ -1,0 +1,52 @@
+-- 2D velocity component and movement systems.
+--
+-- Kit systems take explicit pools and never inspect user scenes directly. The
+-- application decides which systems run and in what order.
+
+realm orquium_kit
+
+invoke "orquium/src/lib" as orquium
+
+-- Linear velocity in world units per second.
+rune Velocity2D
+  linear: orquium::Vector2
+
+  constructor(linear_velocity: orquium::Vector2 = orquium::Vector2())
+    @linear = linear_velocity
+
+-- Moves every entity that has both Transform2D and Velocity2D.
+move_with_velocity = ( mut transforms: orquium::Pool<orquium::Transform2D>, velocities: orquium::Pool<Velocity2D>, delta_seconds: double) -> size_t
+  mut moved_count: size_t = size_t::from(0)
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < velocities.length()
+    entity_option = velocities.entity_at(dense_index)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      velocity_option = velocities.get(entity)
+      transform_option = transforms.get(entity)
+      if velocity_option.is_some() and transform_option.is_some()
+        velocity: Velocity2D = velocity_option.value()
+        mut transform: orquium::Transform2D = transform_option.value()
+        displacement = velocity.linear.scaled(delta_seconds)
+        transform.position = transform.position.added(displacement)
+        transforms.insert(entity, transform)
+        moved_count = moved_count + size_t::from(1)
+    dense_index = dense_index + size_t::from(1)
+  moved_count
+
+-- Builds a normalized 2D direction from WASD and arrow keys.
+directional_input = (snapshot: orquium::InputSnapshot) -> orquium::Vector2
+  mut horizontal: double = 0.0
+  mut vertical: double = 0.0
+  if snapshot.is_key_down(orquium::key_a) or snapshot.is_key_down(orquium::key_left)
+    horizontal = horizontal - 1.0
+  if snapshot.is_key_down(orquium::key_d) or snapshot.is_key_down(orquium::key_right)
+    horizontal = horizontal + 1.0
+  if snapshot.is_key_down(orquium::key_w) or snapshot.is_key_down(orquium::key_up)
+    vertical = vertical + 1.0
+  if snapshot.is_key_down(orquium::key_s) or snapshot.is_key_down(orquium::key_down)
+    vertical = vertical - 1.0
+  direction = orquium::Vector2(horizontal, vertical)
+  if direction.length_squared() > 0.0
+    return direction.normalized()
+  direction

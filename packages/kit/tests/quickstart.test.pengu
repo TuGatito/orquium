@@ -1,0 +1,55 @@
+-- Quick-start scene integration: spawn, movement, draw extraction, screen
+-- change, interpolation and centralized despawn cleanup.
+
+invoke "std/test"
+invoke "orquium/src/lib" as orquium
+invoke "../src/lib" as kit
+invoke "../examples/quickstart_scene" as quickstart
+
+test_quickstart_flow = -> void
+  mut assets = orquium::AssetTable()
+  texture = assets.request_texture("player").value()
+  test::is_true(assets.complete_load(orquium::asset_kind_texture, texture.code(), true, ""), "player texture ready")
+  mut scene = quickstart::create_quickstart_scene()
+  player_option = quickstart::spawn_player( mut scene, texture)
+  test::is_some(player_option, "player spawned")
+  player: orquium::EntityId = player_option.value()
+  test::equal(scene.registry.alive_count(), size_t::from(1), "one live player")
+  test::is_true(scene.transforms.contains(player), "transform registered")
+
+  mut menu_input = orquium::InputSnapshot()
+  menu_input.set_key(orquium::key_d, true)
+  quickstart::step_scene( mut scene, menu_input, 0.5)
+  menu_transform: orquium::Transform2D = scene.transforms.get(player).value()
+  test::equal(menu_transform.position.x, 0.0, "menu screen does not move player")
+
+  mut play_input = orquium::InputSnapshot()
+  play_input.set_key(orquium::key_space, true)
+  play_input.set_key(orquium::key_d, true)
+  quickstart::step_scene( mut scene, play_input, 0.5)
+  test::equal(scene.screen_code, 1, "space switches to play screen")
+  moved: orquium::Transform2D = scene.transforms.get(player).value()
+  test::equal(moved.position.x, 60.0, "player moved at fixed speed")
+
+  quickstart::render_scene( mut scene, 0.5)
+  test::is_true(scene.draw_commands.length() >= 3, "clear, view and sprite commands emitted")
+  test::equal(scene.draw_commands.command_at(size_t::from(0)).value().as_clear().is_some(), true, "first command clears")
+  first_sprite_index = size_t::from(2)
+  sprite_command = scene.draw_commands.command_at(first_sprite_index).value().as_sprite()
+  test::is_some(sprite_command, "sprite command present")
+
+  mut return_input = orquium::InputSnapshot()
+  return_input.set_key(orquium::key_space, true)
+  quickstart::step_scene( mut scene, return_input, 0.25)
+  test::equal(scene.screen_code, 0, "space toggles back to menu")
+
+  removed = quickstart::despawn_entity( mut scene, player)
+  test::is_true(removed, "despawn succeeds")
+  test::equal(scene.registry.alive_count(), size_t::from(0), "registry slot cleared")
+  test::is_false(scene.transforms.contains(player), "transform removed")
+  test::is_false(scene.velocities.contains(player), "velocity removed")
+  test::is_false(scene.sprites.contains(player), "sprite removed")
+  test::is_false(scene.interpolation.contains(player), "interpolation removed")
+
+main = -> void
+  test_quickstart_flow()

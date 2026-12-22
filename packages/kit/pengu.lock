@@ -1,0 +1,16 @@
+lock_version = 1
+manifest = "sha256:33de8bf5e9da820c7c1767dee7fdcf7eac60c0acec78c6d3bfd0576e08d5053e"
+
+[root.requires]
+orquium = "https://github.com/TuGatito/orquium#1799233efc76789df8e63ed7ba07114638d14f6a:."
+
+[root.dev-requires]
+
+[packages."https://github.com/TuGatito/orquium#1799233efc76789df8e63ed7ba07114638d14f6a:."]
+name = "orquium"
+source = "https://github.com/TuGatito/orquium"
+ref = "1799233"
+commit = "1799233efc76789df8e63ed7ba07114638d14f6a"
+subpath = "."
+checksum = "sha256:fc6421a5a1f35f95f78cda82cf9330e2c6997db3ce40719d728cff1bcb6b66cf"
+kind = "pengu"

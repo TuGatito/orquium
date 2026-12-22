@@ -654,3 +654,56 @@ raylib shader compilation and mesh upload need an active GL context; the
 asset request processing step after the window is open. Destroying the
 `RaylibHost`/handles after the window still exists releases VAOs and shader
 programs cleanly; the vertical smoke log confirms unload order.
+
+
+## 18. F7 package and kit findings
+
+### 18.1 Helper functions calling methods on snapshot parameters can trip E0610
+
+Passing an `InputSnapshot` through a top-level helper that immediately called
+`was_key_pressed`/`is_key_down` inside an `if` produced the IR safety error
+`E0610` ("temporary used without initialization") in a package example even
+though equivalent calls compiled in tested loops. The reliable workaround is
+to keep the input/screen check inline in the same top-level system function
+that receives the snapshot (or have the caller pass an already computed bool).
+The quick-start scene therefore checks Space directly in `step_scene`.
+
+### 18.2 Private-handle and EntityId fields need default-safe storage
+
+Rune fields are default-constructed before the constructor body. A custom kit
+rune storing `EntityId` or a core handle directly in a non-optional field
+fails C++ code generation because the core private/default constructors are
+not accessible from another realm. Handle-bearing components such as
+`SpriteRenderer` accept a required handle constructor parameter and rely on the
+core handle type's public C++ default construction, while `CollisionPair`
+stores `EntityId?` optional fields and exposes `first()`/`second()` optional
+accessors. Keep invalid/dummy values out of public constructors; obtain real
+identities/handles from the core or public factories.
+
+### 18.3 Constants in an internal realm are not re-exported by package alias
+
+Kit constants used by rune default arguments live in a separate imported realm
+(`orquium_kit_constants`) to avoid same-realm codegen pitfalls. Consumers
+importing only the package entry alias cannot name those internal realm
+constants directly, so `src/lib.pengu` also exposes public `const` aliases in
+the public realm (easing codes and default durations). Imported modules in the
+public realm merge with the package entry; helper realms remain private.
+
+### 18.4 Relative imports for in-repository kit/adapter examples
+
+The raylib quick-start and template packages declare pinned `orquium` and
+raylib dependencies, then import in-repository kit/raylib adapter sources by
+relative path (as with the F5 reference app). The kit source itself imports
+`orquium/src/lib`, which resolves through the enclosing package's pinned core
+dependency. Do not also declare a git dependency on the same repository
+subpath/commit when relative imports are used; the resolver can reject
+conflicting same-repo references.
+
+### 18.5 Optional package manifests and locks
+
+`orquium-headless` and `orquium-kit` are separate packages with their own
+`pengu.toml`/`pengu.lock` pinned to a concrete core commit. Run
+`pengu install` after editing a manifest, commit the generated lock, and keep
+each package's `pengu test tests` self-contained. Root core tests do not
+import these optional packages; headless integration tests import the kit
+example relatively and resolve core through the headless package dependency.

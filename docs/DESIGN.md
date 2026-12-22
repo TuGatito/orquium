@@ -1024,3 +1024,36 @@ command contracts described here.
   capability matrix, rejection behavior, portable-native extension guide and
   asset interoperability rules. `benchmarks/render_3d_sort.pengu` measures
   deterministic submission sorting.
+
+
+## 19. F7 kit, headless and template surface
+
+- `packages/headless/` is a separate pure package (`orquium-headless`, realm
+  `orquium_headless`) depending on a pinned core commit. `HeadlessHost` holds a
+  `FixedClock`, `InputGate`, `ScriptedInput` and `FrameRecorder`; callers keep
+  their explicit loop and consume `next_step()`/`fixed_step_input()`. It never
+  invokes user systems or callbacks.
+- `AssetEventScript` stages `AssetCompletionEvent` values from asset requests
+  and applies success/failure explicitly to `AssetTable`, preserving stale
+  event behavior and diagnostics.
+- `FrameSnapshot` projects counts, diagnostics and bounded deterministic digests
+  of neutral draw/audio/asset/host data. `FrameComparison`/`compare_hosts`/
+  `compare_recorders` report matching runs and the first mismatch frame.
+  Digests are comparison aids, not cryptographic hashes or pixel/audio proofs.
+- `packages/kit/` is a separate optional pure package (`orquium-kit`, realm
+  `orquium_kit`) depending only on core. Components are plain data; systems are
+  direct top-level functions taking explicit pools/draw lists. It uses core
+  `Transform2D`, `Vector2`, `Rectangle`, `Color`, `Camera2D`, handles and
+  `DrawList`; it never accesses private user pools or adapter types.
+- Kit covers `Velocity2D` movement and directional input, `SpriteRenderer`
+  centered draw extraction, `SpriteAnimation` looping/non-looping updates,
+  `VisualInterpolation2D` explicit capture/current-update/sample workflow,
+  `Tween2D` easing/loop/yoyo, `FollowCamera2D` smoothing/bounds/deterministic
+  shake and `Collider2D` AABB/circle overlap plus pair detection.
+  `CollisionPair` stores optional identities to remain default-constructible.
+- `packages/kit/examples/quickstart_scene.pengu` is the small readable scene
+  (explicit pools, commands/screen rule, movement, interpolation, sprites,
+  cleanup); `adapters/raylib/examples/quickstart/` is its real backend runner
+  and display smoke. `templates/game/` documents a full project skeleton with
+  backend main, scene, cleanup, command queue and frame loop. No generator
+  runtime is required.

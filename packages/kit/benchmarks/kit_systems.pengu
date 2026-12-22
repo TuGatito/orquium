@@ -1,0 +1,113 @@
+-- F7 kit overlay benchmark: compare explicit kit systems with equivalent
+-- direct core pool loops for movement, sprite extraction and collision pairs.
+
+invoke "std/time"
+invoke "std/io"
+invoke "orquium/src/lib" as orquium
+invoke "../src/lib" as kit
+invoke "./support/measurement" as measurement
+
+setup_world = (entity_count: int) -> orquium::EntityRegistry
+  orquium::EntityRegistry(1, 2000)
+
+measure_move = (entity_count: int, sample_count: size_t) -> int64_t
+  mut checksum: int64_t = 0
+  mut kit_samples: vector<int64_t> = []
+  mut core_samples: vector<int64_t> = []
+  mut sample_index: size_t = size_t::from(0)
+  while sample_index < sample_count
+    mut registry = orquium::EntityRegistry(1, 2000)
+    mut transforms = orquium::Pool<orquium::Transform2D>(1)
+    mut velocities = orquium::Pool<kit::Velocity2D>(1)
+    mut index: int = 0
+    while index < entity_count
+      entity = registry.create().value()
+      transforms.insert(entity, orquium::Transform2D(orquium::Vector2(index as double, 0.0), 0.0, orquium::Vector2(1.0, 1.0)))
+      velocities.insert(entity, kit::Velocity2D(orquium::Vector2(4.0, -2.0)))
+      index = index + 1
+    start_kit = time::monotonic_nanos()
+    moved = kit::move_with_velocity( mut transforms, velocities, 0.016666)
+    kit_elapsed = time::monotonic_nanos() - start_kit
+    kit_samples.push(kit_elapsed)
+    checksum = checksum + int64_t::from(int::try_from(int64_t::from(moved)).value_or(0))
+
+    start_core = time::monotonic_nanos()
+    mut dense_index: size_t = size_t::from(0)
+    mut moved_core: size_t = size_t::from(0)
+    while dense_index < velocities.length()
+      entity_option = velocities.entity_at(dense_index)
+      if entity_option.is_some()
+        entity: orquium::EntityId = entity_option.value()
+        velocity_option = velocities.get(entity)
+        transform_option = transforms.get(entity)
+        if velocity_option.is_some() and transform_option.is_some()
+          velocity: kit::Velocity2D = velocity_option.value()
+          mut transform: orquium::Transform2D = transform_option.value()
+          transform.position = transform.position.added(velocity.linear.scaled(0.016666))
+          transforms.insert(entity, transform)
+          moved_core = moved_core + size_t::from(1)
+      dense_index = dense_index + size_t::from(1)
+    core_elapsed = time::monotonic_nanos() - start_core
+    core_samples.push(core_elapsed)
+    checksum = checksum + int64_t::from(int::try_from(int64_t::from(moved_core)).value_or(0))
+    sample_index = sample_index + size_t::from(1)
+  measurement::report_metric("kit_move_with_velocity", size_t::from(entity_count), kit_samples)
+  measurement::report_metric("core_direct_move", size_t::from(entity_count), core_samples)
+  checksum
+
+measure_sprites = (entity_count: int, sample_count: size_t) -> int64_t
+  mut checksum: int64_t = 0
+  mut kit_samples: vector<int64_t> = []
+  mut core_samples: vector<int64_t> = []
+  mut assets = orquium::AssetTable()
+  texture = assets.request_texture("bench/sprite").value()
+  assets.complete_load(orquium::asset_kind_texture, texture.code(), true, "")
+  mut sample_index: size_t = size_t::from(0)
+  while sample_index < sample_count
+    mut registry = orquium::EntityRegistry(1, 2000)
+    mut transforms = orquium::Pool<orquium::Transform2D>(1)
+    mut sprites = orquium::Pool<kit::SpriteRenderer>(1)
+    mut index: int = 0
+    while index < entity_count
+      entity = registry.create().value()
+      transforms.insert(entity, orquium::Transform2D(orquium::Vector2(index as double, 0.0), 0.0, orquium::Vector2(1.0, 1.0)))
+      sprites.insert(entity, kit::SpriteRenderer(texture, none, orquium::Vector2(16.0, 16.0), orquium::Color(), 0, 0.0, true))
+      index = index + 1
+    mut kit_list = orquium::DrawList()
+    start_kit = time::monotonic_nanos()
+    pushed = kit::extract_sprite_draws( mut kit_list, transforms, sprites, 0)
+    kit_elapsed = time::monotonic_nanos() - start_kit
+    kit_samples.push(kit_elapsed)
+    checksum = checksum + int64_t::from(int::try_from(int64_t::from(pushed)).value_or(0))
+
+    mut core_list = orquium::DrawList()
+    start_core = time::monotonic_nanos()
+    mut pushed_core: size_t = size_t::from(0)
+    mut dense_index: size_t = size_t::from(0)
+    while dense_index < sprites.length()
+      entity_option = sprites.entity_at(dense_index)
+      if entity_option.is_some()
+        entity: orquium::EntityId = entity_option.value()
+        sprite_option = sprites.get(entity)
+        transform_option = transforms.get(entity)
+        if sprite_option.is_some() and transform_option.is_some()
+          sprite: kit::SpriteRenderer = sprite_option.value()
+          transform: orquium::Transform2D = transform_option.value()
+          destination = kit::sprite_destination_rectangle(transform, sprite)
+          core_list.push_sprite(sprite.texture, destination, sprite.source_rectangle, sprite.tint, sprite.layer, sprite.depth, entity)
+          pushed_core = pushed_core + size_t::from(1)
+      dense_index = dense_index + size_t::from(1)
+    core_elapsed = time::monotonic_nanos() - start_core
+    core_samples.push(core_elapsed)
+    checksum = checksum + int64_t::from(int::try_from(int64_t::from(pushed_core)).value_or(0))
+    sample_index = sample_index + size_t::from(1)
+  measurement::report_metric("kit_extract_sprite_draws", size_t::from(entity_count), kit_samples)
+  measurement::report_metric("core_direct_sprite_extract", size_t::from(entity_count), core_samples)
+  checksum
+
+main = -> void
+  mut checksum: int64_t = 0
+  samples = size_t::from(5)
+  checksum = checksum + measure_move(500, samples)
+  checksum = checksum + measure_sprites(500, samples)
+  io::println("kit_checksum #{checksum}")

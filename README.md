@@ -10,7 +10,7 @@ as raylib can execute without leaking into gameplay code.
 
 ## Status
 
-F6 is implemented. The pure core provides entity identity, a generational
+F7 is implemented. The pure core provides entity identity, a generational
 registry, typed sparse-set component pools, command queues and event logs,
 deterministic seeded randomness, app-held diagnostics, deterministic
 fixed-step timing, 2D/3D math, neutral input snapshots and action maps, UI
@@ -26,8 +26,13 @@ InputSnapshot to FrameInput translation, UiClaims extraction, Tesela render to
 DrawList translation, a persistent UI layer with queued intents, and pure
 data-backed text metrics; its executable reference app combines Menu, Play
 HUD, Records CRUD/modal/save and Settings over raylib, and the F6 vertical 3D
-raylib example adds a Tesela HUD. Optional ergonomic/headless packages arrive
-in later phases. See `CHANGELOG.md`.
+raylib example adds a Tesela HUD. F7 adds the public pure `orquium-headless`
+simulated host package (scripted input, controlled time, asset event scripts,
+frame recording and run comparison), the optional pure `orquium-kit` package
+(Velocity2D, sprite renderer, sprite animation, visual interpolation, tweens,
+follow camera, collision helpers and explicit systems), a readable quick-start
+scene with raylib executable smoke, and a documented project template under
+`templates/game/`. See `CHANGELOG.md`.
 
 ## Principles
 
@@ -69,12 +74,15 @@ in later phases. See `CHANGELOG.md`.
 | `orquium-raylib` | C++-backed PenguScript | Window, GPU, audio and asset loading through raylib |
 | `orquium-tesela` | pure PenguScript | Tesela UI input bridge, claims extraction, render translation, persistent layer and text metrics |
 
-The core package lives at the repository root and is always pure. The raylib
-adapter lives in `adapters/raylib/` as its own `kind = "cpp"` package with a
-pinned lock; the pure Tesela integration lives in `adapters/tesela/` with its
-own lock and an executable reference app under `examples/app/`. The core never
-imports adapter code. Future adapters live in sibling directories or
-repositories with the same boundary.
+The core package lives at the repository root and is always pure. Optional
+pure packages live under `packages/headless/` (`orquium-headless`) and
+`packages/kit/` (`orquium-kit`), each with its own manifest, lock and tests.
+The raylib adapter lives in `adapters/raylib/` as its own `kind = "cpp"`
+package with a pinned lock; the pure Tesela integration lives in
+`adapters/tesela/` with its own lock and an executable reference app under
+`examples/app/`. The core never imports adapter or kit/headless code.
+`templates/game/` documents a complete project skeleton. Future adapters live
+in sibling directories or repositories with the same boundary.
 
 ## Repository layout
 
@@ -102,7 +110,10 @@ tests/support/        Internal test-host helpers
 tests/spikes/         F0 viability programs kept as regression evidence
 docs/                 Contracts, language notes, decisions and test matrix
 benchmarks/           Benchmark programs, results and reporting rules
-adapters/raylib/      C++-backed raylib host adapter, pure tests, Pong, 3D vertical example and smoke
+packages/headless/    Public pure simulated host, tests and API guides
+packages/kit/         Public pure convenience components/systems, quick-start scene and benchmark
+templates/game/       Documented project template with backend main, scene and frame loop
+adapters/raylib/      C++-backed raylib host adapter, pure tests, Pong, 3D vertical, quick-start example and smoke
 adapters/tesela/      pure Tesela bridge, tests and cross-backend reference app
 ```
 
@@ -203,6 +214,35 @@ pengu build src/smoke.pengu
 DISPLAY=:0 pengu run src/smoke.pengu
 ```
 
+Optional package verification:
+
+```sh
+cd packages/headless
+pengu install --frozen
+pengu check src/lib.pengu
+pengu test tests
+pengu fmt --check src tests
+pengu audit
+
+cd ../kit
+pengu install --frozen
+pengu check src/lib.pengu
+pengu test tests
+pengu fmt --check src tests examples benchmarks
+pengu audit
+
+cd ../../adapters/raylib/examples/quickstart
+pengu install --frozen
+pengu build src/main.pengu
+pengu build src/smoke.pengu
+DISPLAY=:0 pengu run src/smoke.pengu
+
+cd ../../../../templates/game
+pengu install --frozen
+pengu check src/main.pengu
+pengu fmt --check src
+```
+
 Individual test programs can be run directly, for example
 `pengu run tests/frame_order.test.pengu`. Benchmarks:
 
@@ -213,6 +253,7 @@ pengu run benchmarks/flow.pengu
 pengu run benchmarks/frame_primitives.pengu
 pengu run benchmarks/scene_loop.pengu
 pengu run benchmarks/render_3d_sort.pengu
+(cd packages/kit && pengu run benchmarks/kit_systems.pengu)
 ```
 
 ## Documentation
@@ -227,6 +268,9 @@ pengu run benchmarks/render_3d_sort.pengu
   [capabilities](docs/CAPABILITIES.md) — neutral contract guides.
 - [Scenes](docs/SCENES.md), [save](docs/SAVE.md) and
   [diagnostics](docs/DIAGNOSTICS.md) — F3 patterns and reference models.
+- [Headless host](docs/HEADLESS.md), [kit](docs/KIT.md) and
+  [quick start](docs/QUICKSTART.md) — F7 public packages, quick-start scene,
+  raylib runner and project template guide.
 - [Language notes](docs/LANGUAGE_NOTES.md) — verified compiler behavior and
   workarounds that shape the design.
 - [Architecture decisions](docs/ADR/README.md) — package organization and text

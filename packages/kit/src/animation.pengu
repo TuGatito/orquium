@@ -1,0 +1,72 @@
+-- Sprite-sheet animation component and explicit update system.
+
+realm orquium_kit
+
+invoke "orquium/src/lib" as orquium
+
+-- Frame-based sprite animation state.
+rune SpriteAnimation
+  columns: int
+  rows: int
+  frame_width: double
+  frame_height: double
+  frame_count: int
+  frame_duration_seconds: double
+  elapsed_seconds: double
+  current_frame: int
+  speed: double
+  looping: bool
+  playing: bool
+
+  constructor(columns: int = 1, rows: int = 1, frame_width: double = 16.0, frame_height: double = 16.0, frame_count: int = 1, frame_duration_seconds: double = 0.1, looping: bool = true)
+    @columns = columns
+    @rows = rows
+    @frame_width = frame_width
+    @frame_height = frame_height
+    @frame_count = frame_count
+    @frame_duration_seconds = frame_duration_seconds
+    @elapsed_seconds = 0.0
+    @current_frame = 0
+    @speed = 1.0
+    @looping = looping
+    @playing = true
+
+-- Returns the current frame's source rectangle in the sprite sheet.
+animation_source_rectangle = (animation: SpriteAnimation) -> orquium::Rectangle
+  mut safe_columns: int = animation.columns
+  if safe_columns < 1
+    safe_columns = 1
+  column = animation.current_frame % safe_columns
+  row = animation.current_frame / safe_columns
+  orquium::Rectangle((column as double) * animation.frame_width, (row as double) * animation.frame_height, animation.frame_width, animation.frame_height)
+
+-- Advances every playing animation in the pool. Uses copy-out/compute/write-back.
+update_animations = ( mut animations: orquium::Pool<SpriteAnimation>, delta_seconds: double) -> size_t
+  mut updated_count: size_t = size_t::from(0)
+  mut dense_index: size_t = size_t::from(0)
+  while dense_index < animations.length()
+    entity_option = animations.entity_at(dense_index)
+    if entity_option.is_some()
+      entity: orquium::EntityId = entity_option.value()
+      animation_option = animations.get(entity)
+      if animation_option.is_some()
+        mut animation: SpriteAnimation = animation_option.value()
+        if animation.playing and animation.frame_count > 1 and animation.frame_duration_seconds > 0.0 and delta_seconds > 0.0
+          animation.elapsed_seconds = animation.elapsed_seconds + delta_seconds * animation.speed
+          mut changed: bool = false
+          while animation.elapsed_seconds >= animation.frame_duration_seconds
+            animation.elapsed_seconds = animation.elapsed_seconds - animation.frame_duration_seconds
+            if animation.current_frame + 1 < animation.frame_count
+              animation.current_frame = animation.current_frame + 1
+            else if animation.looping
+              animation.current_frame = 0
+            else
+              animation.current_frame = animation.frame_count - 1
+              animation.playing = false
+              animation.elapsed_seconds = 0.0
+            changed = true
+          if changed
+            animations.insert(entity, animation)
+            updated_count = updated_count + size_t::from(1)
+    dense_index = dense_index + size_t::from(1)
+  updated_count
