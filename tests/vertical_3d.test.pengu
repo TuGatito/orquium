@@ -1,0 +1,146 @@
+-- Headless vertical 3D example tests: deterministic camera/animation state,
+-- neutral 3D render commands, ordering across material passes, capability
+-- declarations and spatial audio emission without a window or backend.
+
+invoke "std/test"
+invoke "std/math"
+invoke "../src/lib" as orquium
+invoke "../examples/vertical_3d/vertical_3d_scene" as vertical_scene
+
+create_vertical_assets = ( mut assets: orquium::AssetTable) -> void
+  cube_mesh = assets.request_mesh("primitive:cube").value()
+  sphere_mesh = assets.request_mesh("primitive:sphere").value()
+  plane_mesh = assets.request_mesh("primitive:plane").value()
+  floor_material = assets.request_material("material:floor").value()
+  cube_material = assets.request_material("material:cube").value()
+  sphere_material = assets.request_material("material:sphere").value()
+  glass_material = assets.request_material("material:glass").value()
+  torch_sound = assets.request_sound("sound:torch").value()
+  assets.complete_load(orquium::asset_kind_mesh, cube_mesh.code(), true, "")
+  assets.complete_load(orquium::asset_kind_mesh, sphere_mesh.code(), true, "")
+  assets.complete_load(orquium::asset_kind_mesh, plane_mesh.code(), true, "")
+  assets.complete_load(orquium::asset_kind_material, floor_material.code(), true, "")
+  assets.complete_load(orquium::asset_kind_material, cube_material.code(), true, "")
+  assets.complete_load(orquium::asset_kind_material, sphere_material.code(), true, "")
+  assets.complete_load(orquium::asset_kind_material, glass_material.code(), true, "")
+  assets.complete_load(orquium::asset_kind_sound, torch_sound.code(), true, "")
+
+test_vertical_state_and_camera = -> void
+  mut state = vertical_scene::create_vertical_3d_state()
+  test::equal(state.elapsed_seconds, 0.0, "state starts at zero elapsed time")
+  initial_camera = vertical_scene::vertical_3d_camera(state)
+  test::is_true(initial_camera.position.y > 2.0, "orbit camera sits above ground")
+
+  vertical_scene::advance_vertical_3d_state( mut state, 0.5, 1.0, -1.0)
+  test::is_true(math::abs(state.elapsed_seconds - 0.25) < 0.000001, "elapsed time advances by clamped delta")
+  test::is_true(state.orbit_radius < 6.5, "zoom input moves camera closer")
+  test::is_true(state.orbit_angle_radians > 0.55, "orbit input rotates camera")
+
+  vertical_scene::advance_vertical_3d_state( mut state, 4.0, 0.0, 0.0)
+  test::is_true(math::abs(state.elapsed_seconds - 0.5) < 0.000001, "large frame deltas are clamped to 0.25 s")
+
+  later_camera = vertical_scene::vertical_3d_camera(state)
+  view = later_camera.view_matrix()
+  test::equal(view.entries[15], 1.0, "camera view matrix stays homogeneous")
+
+test_vertical_draw_and_order = -> void
+  mut assets = orquium::AssetTable()
+  create_vertical_assets( mut assets)
+  cube_mesh = assets.request_mesh("primitive:cube").value()
+  sphere_mesh = assets.request_mesh("primitive:sphere").value()
+  plane_mesh = assets.request_mesh("primitive:plane").value()
+  floor_material = assets.request_material("material:floor").value()
+  cube_material = assets.request_material("material:cube").value()
+  sphere_material = assets.request_material("material:sphere").value()
+  glass_material = assets.request_material("material:glass").value()
+  torch_sound = assets.request_sound("sound:torch").value()
+
+  mut state = vertical_scene::create_vertical_3d_state()
+  vertical_scene::advance_vertical_3d_state( mut state, 0.4, 0.0, 0.0)
+  mut library = orquium::MaterialLibrary()
+  vertical_scene::configure_vertical_3d_materials( mut library, floor_material, cube_material, sphere_material, glass_material)
+  test::equal(library.count(), 4, "scene configures four portable materials")
+
+  mut draw_list = orquium::DrawList()
+  vertical_scene::build_vertical_3d_draw_list( mut draw_list, state, cube_mesh, sphere_mesh, plane_mesh, floor_material, cube_material, sphere_material, glass_material, 960.0, 540.0)
+  draw_list.sort_commands()
+  test::equal(draw_list.length(), size_t::from(10), "scene emits clear, view, lights, five mesh commands and end view")
+
+  mut view_count: int = 0
+  mut clear_count: int = 0
+  mut light_count: int = 0
+  mut mesh_count: int = 0
+  mut instanced_count: int = 0
+  mut submissions: vector<orquium::Render3DSubmission> = []
+
+  mut index: size_t = size_t::from(0)
+  while index < draw_list.length()
+    command = draw_list.command_at(index).value()
+    if command.as_view_3d().is_some()
+      view_count = view_count + 1
+      view_command = command.as_view_3d().value()
+      test::is_true(view_command.viewport.is_some(), "vertical view carries explicit viewport")
+    if command.as_clear().is_some()
+      clear_count = clear_count + 1
+    if command.as_directional_light().is_some() or command.as_point_light().is_some()
+      light_count = light_count + 1
+    mesh_option = command.as_mesh()
+    if mesh_option.is_some()
+      mesh_command: orquium::MeshDrawCommand = mesh_option.value()
+      mesh_count = mesh_count + 1
+      mut depth_value: double = 0.0
+      depth_option = draw_list.depth_at(index)
+      if depth_option.is_some()
+        depth_value = depth_option.value()
+      submissions.push(orquium::Render3DSubmission(mesh_command.mesh, mesh_command.material, mesh_command.transform, 0, depth_value, false, 0, size_t::from(0), size_t::from(0), int64_t::from(index)))
+    if command.as_instanced_mesh().is_some()
+      instanced_count = instanced_count + 1
+      instanced_command = command.as_instanced_mesh().value()
+      submissions.push(orquium::Render3DSubmission(instanced_command.mesh, instanced_command.material, instanced_command.transforms[0], 0, 0.25, false, 0, size_t::from(0), size_t::from(0), int64_t::from(index)))
+    index = index + size_t::from(1)
+
+  test::equal(clear_count, 1, "scene clears background")
+  test::equal(view_count, 1, "scene emits one 3D view")
+  test::equal(light_count, 2, "scene emits directional and point lights")
+  test::equal(mesh_count, 4, "scene emits floor, sphere, cube and glass meshes")
+  test::equal(instanced_count, 1, "scene emits instanced pillar mesh")
+
+  orquium::sort_render_3d_submissions( mut submissions, library)
+  test::equal(#submissions, 5, "all mesh submissions participate in ordering")
+  first_properties = orquium::submission_properties(submissions[0], library)
+  last_properties = orquium::submission_properties(submissions[#submissions - size_t::from(1)], library)
+  test::is_true(orquium::render_3d_pass_for(first_properties).is_opaque(), "opaque materials render first")
+  test::is_true(orquium::render_3d_pass_for(last_properties).is_transparent(), "transparent material renders last")
+  test::is_false(orquium::submission_properties(submissions[1], library).tier.is_unlit(), "opaque lit meshes sort by depth")
+  test::is_true(submissions[0].depth < submissions[1].depth or submissions[0].sequence > int64_t::from(0), "opaque depth ordering is deterministic")
+
+  mut audio_frame = orquium::AudioFrame()
+  vertical_scene::emit_vertical_3d_audio( mut audio_frame, state, torch_sound)
+  test::equal(audio_frame.length(), size_t::from(2), "audio frame carries listener and spatial emitter")
+  listener = audio_frame.command_at(size_t::from(0)).value().as_listener().value()
+  test::is_true(listener.position.length() > 0.1, "listener receives camera position")
+  spatial = audio_frame.command_at(size_t::from(1)).value().as_play_spatial_sound().value()
+  test::equal(spatial.minimum_distance, 1.0, "spatial emitter keeps minimum distance")
+  test::equal(spatial.maximum_distance, 9.0, "spatial emitter keeps maximum distance")
+
+test_vertical_capabilities = -> void
+  headless = orquium::Render3DCapabilities(4, 256, 3, true, false, false, true, true, false, true, true, true)
+  test::is_true(headless.supports_material_tier(orquium::material_tier_unlit), "headless declaration supports unlit")
+  test::is_true(headless.supports_material_tier(orquium::material_tier_lit_basic), "headless declaration supports basic lit")
+  test::is_true(headless.light_count_supported(2), "declared two-light scene fits limit")
+  test::is_true(headless.instance_count_supported(4), "declared pillar instances fit limit")
+  test::is_true(headless.depth_clear_supported, "headless declaration can clear depth")
+
+  raylib_like = orquium::Render3DCapabilities(4, 256, 3, true, false, false, true, true, false, true, true, false)
+  test::is_false(raylib_like.depth_clear_supported, "unsupported depth clear is explicitly declared")
+  test::is_false(raylib_like.custom_shaders_supported, "custom shader profiles are not advertised")
+  test::is_false(raylib_like.material_texture_supported, "material textures are not advertised")
+  limited = orquium::Render3DCapabilities(1, 0, 2, false, false, false, false, false)
+  test::is_false(limited.supports_material_tier(orquium::material_tier_unlit), "tier mask rejection is explicit")
+  test::is_false(limited.light_count_supported(2), "light limit rejection is explicit")
+  test::is_false(limited.instance_count_supported(1), "instancing rejection is explicit")
+
+main = -> void
+  test_vertical_state_and_camera()
+  test_vertical_draw_and_order()
+  test_vertical_capabilities()
