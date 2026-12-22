@@ -1,19 +1,19 @@
 lock_version = 1
-manifest = "sha256:00d272c67291e7c05dad4df36a4c8c9c8a99079b6263feff5b5f6494b6ca3c23"
+manifest = "sha256:db7d601caa292c9510e573a2c53de85dc985cc8253b89ee6afdd2a8b635b2455"
 
 [root.requires]
-orquium = "https://github.com/TuGatito/orquium#ab9058320f56cdf0e1445745f630e1b524519ec6:."
+orquium = "https://github.com/TuGatito/orquium#875e323e773d9500d2bca85f8b58345524e38347:."
 tesela = "https://github.com/TuGatito/tesela#651c92718c03791661c2ef8ecc113deb4fb068f5:."
 
 [root.dev-requires]
 
-[packages."https://github.com/TuGatito/orquium#ab9058320f56cdf0e1445745f630e1b524519ec6:."]
+[packages."https://github.com/TuGatito/orquium#875e323e773d9500d2bca85f8b58345524e38347:."]
 name = "orquium"
 source = "https://github.com/TuGatito/orquium"
-ref = "ab90583"
-commit = "ab9058320f56cdf0e1445745f630e1b524519ec6"
+ref = "875e323"
+commit = "875e323e773d9500d2bca85f8b58345524e38347"
 subpath = "."
-checksum = "sha256:9e6fea26e2ebb98456eae68de2076b2af6e92cf0ade0e8f2c3ceb617771c599c"
+checksum = "sha256:1f5b57afff029c2e7254cae82d46ed4140a13f5563785a2f45fb29434616b396"
 kind = "pengu"
 
 [packages."https://github.com/TuGatito/tesela#651c92718c03791661c2ef8ecc113deb4fb068f5:."]

@@ -1,6 +1,6 @@
 [package]
 name = "orquium-raylib"
-version = "0.1.0"
+version = "1.0.0"
 type = "lib"
 kind = "cpp"
 entry = "src/lib.pengu"
@@ -9,7 +9,7 @@ license = "MIT"
 
 [dependencies.orquium]
 git = "https://github.com/TuGatito/orquium"
-ref = "7c9f8f7"
+ref = "875e323"
 subpath = "."
 
 [dependencies.raylib]

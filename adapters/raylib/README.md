@@ -35,7 +35,7 @@ window type.
 From a backend application package:
 
 ```sh
-pengu add https://github.com/TuGatito/orquium --ref 7c9f8f7
+pengu add https://github.com/TuGatito/orquium --ref 875e323
 pengu add https://github.com/TuGatito/raylib-penguscript --ref 77547f8cb97845422b6913650b0f1ae64d692d95
 ```
 

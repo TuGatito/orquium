@@ -1,19 +1,19 @@
 lock_version = 1
-manifest = "sha256:51c419133670b004f5c8173745b2329da0a5d2748a94de256a269997a31be1ac"
+manifest = "sha256:6d21165d3df6efe5c62e55c7f3a0fbeb5369933aff9cf44fea2a34c0caab2024"
 
 [root.requires]
-orquium = "https://github.com/TuGatito/orquium#7c9f8f7f21a5bb95eb50b4488996dd66d72d9307:."
+orquium = "https://github.com/TuGatito/orquium#875e323e773d9500d2bca85f8b58345524e38347:."
 raylib = "https://github.com/TuGatito/raylib-penguscript#77547f8cb97845422b6913650b0f1ae64d692d95:."
 
 [root.dev-requires]
 
-[packages."https://github.com/TuGatito/orquium#7c9f8f7f21a5bb95eb50b4488996dd66d72d9307:."]
+[packages."https://github.com/TuGatito/orquium#875e323e773d9500d2bca85f8b58345524e38347:."]
 name = "orquium"
 source = "https://github.com/TuGatito/orquium"
-ref = "7c9f8f7"
-commit = "7c9f8f7f21a5bb95eb50b4488996dd66d72d9307"
+ref = "875e323"
+commit = "875e323e773d9500d2bca85f8b58345524e38347"
 subpath = "."
-checksum = "sha256:25b217e32f669794031d55a90448cddc9e5ee6ae368ad7f8fe405c6345457e35"
+checksum = "sha256:1f5b57afff029c2e7254cae82d46ed4140a13f5563785a2f45fb29434616b396"
 kind = "pengu"
 
 [packages."https://github.com/TuGatito/raylib-penguscript#77547f8cb97845422b6913650b0f1ae64d692d95:."]

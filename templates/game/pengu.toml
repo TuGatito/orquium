@@ -1,6 +1,6 @@
 [package]
 name = "orquium-game-template"
-version = "0.1.0"
+version = "1.0.0"
 type = "bin"
 kind = "cpp"
 entry = "src/main.pengu"
@@ -9,7 +9,7 @@ license = "MIT"
 
 [dependencies.orquium]
 git = "https://github.com/TuGatito/orquium"
-ref = "1799233"
+ref = "875e323"
 subpath = "."
 
 [dependencies.raylib]
