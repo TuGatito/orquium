@@ -145,7 +145,7 @@ input, synthetic time and no sleeps or wall-clock assertions.
 - **Adversarial:** kit does not bypass scene invariants or private pools.
 - **Benchmark:** kit overlay cost compared with direct core usage.
 
-## 3. F0 viability spikes (current)
+## 3. F0 viability spikes (kept as regression evidence)
 
 The following programs are the F0 evidence and must all pass:
 
@@ -176,6 +176,40 @@ pengu check --target js tests/spikes/flow.test.pengu
 pengu check --target js tests/spikes/scene.test.pengu
 pengu check --target js tests/spikes/application.test.pengu
 ```
+
+## 3b. F1 production storage and flow tests (current)
+
+All production tests invoke `src/lib` as the public `orquium` realm.
+
+| File | Covers |
+|---|---|
+| `tests/storage_entity.test.pengu` | Unbound/invalid registry state, binding queries, creation, reuse, identity equality, generation limit retirement without wraparound, slot reporting, world isolation |
+| `tests/storage_pool.test.pengu` | Unbound pool, insert/replace/get/remove, sparse-set swap-remove, dense owner access, clear, independent typed pools, world checks, stale-generation cleanup |
+| `tests/flow_queue.test.pengu` | Empty behavior, FIFO order, reuse after empty, manual and automatic compaction, generic queue with user command omens |
+| `tests/flow_event_log.test.pengu` | Pending/visible isolation, explicit publish, visible batch replacement, empty publish, non-consuming reads, clear controls, structured event values |
+| `tests/adversarial_storage.test.pengu` | Cross-world isolation, seeded random registry lifecycle, pool compared against a reference map, retirement at generation limit one, stale identity checks |
+
+Run the F1 suite with:
+
+```sh
+pengu test tests
+```
+
+Run a single F1 program with, for example:
+
+```sh
+pengu run tests/storage_pool.test.pengu
+```
+
+F1 benchmarks:
+
+```sh
+pengu run benchmarks/storage_pool.pengu
+pengu run benchmarks/entity_registry.pengu
+pengu run benchmarks/flow.pengu
+```
+
+Recorded F1 results and environment details are in `benchmarks/RESULTS.md`.
 
 ## 4. Required commands at each phase gate
 

@@ -1,0 +1,103 @@
+-- F1 benchmark for Queue<T> and EventLog<T>.
+--
+-- Measures queue push, drain, steady push-pop with automatic compaction,
+-- event emission, publication and non-consuming visible reads.
+
+invoke "std/time"
+invoke "std/io"
+invoke "../src/lib" as orquium
+invoke "./support/measurement" as measurement
+
+measure_flow_size = (operation_count: int, sample_count: size_t) -> int64_t
+  mut push_samples: vector<int64_t> = []
+  mut pop_samples: vector<int64_t> = []
+  mut steady_samples: vector<int64_t> = []
+  mut emit_samples: vector<int64_t> = []
+  mut publish_samples: vector<int64_t> = []
+  mut read_samples: vector<int64_t> = []
+  mut checksum: int64_t = 0
+  mut sample_index: size_t = 0
+
+  while sample_index < sample_count
+    mut queue = orquium::Queue<int>()
+
+    push_start: int64_t = time::monotonic_nanos()
+    mut value: int = 0
+    while value < operation_count
+      queue.push(value)
+      value = value + 1
+    push_elapsed: int64_t = time::monotonic_nanos() - push_start
+    push_samples.push(push_elapsed)
+
+    pop_start: int64_t = time::monotonic_nanos()
+    mut popped_count: int = 0
+    while popped_count < operation_count
+      popped = queue.pop()
+      if popped.is_some()
+        popped_value: int = popped.value()
+        checksum = checksum + int64_t::from(popped_value)
+      popped_count = popped_count + 1
+    pop_elapsed: int64_t = time::monotonic_nanos() - pop_start
+    pop_samples.push(pop_elapsed)
+
+    mut steady_queue = orquium::Queue<int>()
+    mut prefill: int = 0
+    while prefill < 10
+      steady_queue.push(prefill)
+      prefill = prefill + 1
+    steady_start: int64_t = time::monotonic_nanos()
+    mut steady_count: int = 0
+    while steady_count < operation_count
+      steady_queue.push(steady_count)
+      popped = steady_queue.pop()
+      if popped.is_some()
+        popped_value: int = popped.value()
+        checksum = checksum + int64_t::from(popped_value)
+      steady_count = steady_count + 1
+    steady_elapsed: int64_t = time::monotonic_nanos() - steady_start
+    steady_samples.push(steady_elapsed)
+    steady_queue.clear()
+
+    mut events = orquium::EventLog<int>()
+    emit_start: int64_t = time::monotonic_nanos()
+    value = 0
+    while value < operation_count
+      events.emit(value)
+      value = value + 1
+    emit_elapsed: int64_t = time::monotonic_nanos() - emit_start
+    emit_samples.push(emit_elapsed)
+
+    publish_start: int64_t = time::monotonic_nanos()
+    events.publish()
+    publish_elapsed: int64_t = time::monotonic_nanos() - publish_start
+    publish_samples.push(publish_elapsed)
+
+    read_start: int64_t = time::monotonic_nanos()
+    mut read_index: size_t = 0
+    while read_index < events.visible_count()
+      event_option = events.visible_at(read_index)
+      if event_option.is_some()
+        event_value: int = event_option.value()
+        checksum = checksum + int64_t::from(event_value)
+      read_index = read_index + size_t::from(1)
+    read_elapsed: int64_t = time::monotonic_nanos() - read_start
+    read_samples.push(read_elapsed)
+
+    sample_index = sample_index + size_t::from(1)
+
+  counted_operations = size_t::from(operation_count)
+  measurement::report_metric("queue_push", counted_operations, push_samples)
+  measurement::report_metric("queue_pop", counted_operations, pop_samples)
+  measurement::report_metric("queue_steady_push_pop", counted_operations, steady_samples)
+  measurement::report_metric("event_emit", counted_operations, emit_samples)
+  measurement::report_metric("event_publish", counted_operations, publish_samples)
+  measurement::report_metric("event_visible_read", counted_operations, read_samples)
+  checksum
+
+main = -> void
+  mut checksum: int64_t = 0
+  samples = size_t::from(5)
+  checksum = checksum + measure_flow_size(1000, samples)
+  checksum = checksum + measure_flow_size(10000, samples)
+  checksum = checksum + measure_flow_size(100000, samples)
+  io::println("flow_checksum #{checksum}")

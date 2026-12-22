@@ -1,0 +1,69 @@
+-- F1 benchmark for EntityRegistry creation, destruction and slot reuse.
+--
+-- Each sample creates a fresh bound registry, allocates a batch of identities
+-- (collecting them for later destruction), destroys the batch, then measures
+-- create-and-destroy reuse cycles.
+
+invoke "std/time"
+invoke "std/io"
+invoke "../src/lib" as orquium
+invoke "./support/measurement" as measurement
+
+measure_registry_size = (operation_count: size_t, sample_count: size_t) -> int
+  mut create_samples: vector<int64_t> = []
+  mut destroy_samples: vector<int64_t> = []
+  mut reuse_samples: vector<int64_t> = []
+  mut checksum: int = 0
+  mut sample_index: size_t = 0
+
+  while sample_index < sample_count
+    mut registry = orquium::EntityRegistry(1)
+    mut identities: vector<orquium::EntityId> = []
+
+    create_start: int64_t = time::monotonic_nanos()
+    mut index: size_t = 0
+    while index < operation_count
+      created_option = registry.create()
+      if created_option.is_some()
+        created: orquium::EntityId = created_option.value()
+        identities.push(created)
+      index = index + size_t::from(1)
+    create_elapsed: int64_t = time::monotonic_nanos() - create_start
+    create_samples.push(create_elapsed)
+
+    destroy_start: int64_t = time::monotonic_nanos()
+    index = size_t::from(0)
+    while index < operation_count
+      entity: orquium::EntityId = identities[index]
+      if registry.destroy(entity)
+        checksum = checksum + 1
+      index = index + size_t::from(1)
+    destroy_elapsed: int64_t = time::monotonic_nanos() - destroy_start
+    destroy_samples.push(destroy_elapsed)
+
+    reuse_start: int64_t = time::monotonic_nanos()
+    index = size_t::from(0)
+    while index < operation_count
+      created_option = registry.create()
+      if created_option.is_some()
+        created: orquium::EntityId = created_option.value()
+        if registry.destroy(created)
+          checksum = checksum + 1
+      index = index + size_t::from(1)
+    reuse_elapsed: int64_t = time::monotonic_nanos() - reuse_start
+    reuse_samples.push(reuse_elapsed)
+
+    sample_index = sample_index + size_t::from(1)
+
+  measurement::report_metric("registry_create", operation_count, create_samples)
+  measurement::report_metric("registry_destroy", operation_count, destroy_samples)
+  measurement::report_metric("registry_reuse_cycle", operation_count, reuse_samples)
+  checksum
+
+main = -> void
+  mut checksum: int = 0
+  samples = size_t::from(5)
+  checksum = checksum + measure_registry_size(size_t::from(1000), samples)
+  checksum = checksum + measure_registry_size(size_t::from(10000), samples)
+  checksum = checksum + measure_registry_size(size_t::from(100000), samples)
+  io::println("entity_registry_checksum #{checksum}")

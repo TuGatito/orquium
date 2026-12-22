@@ -146,6 +146,18 @@ Required semantics:
   bound registry; an unbound registry is never exposed by a properly
   constructed scene.
 
+F1 public surface: `EntityId` exposes `world()`, `index()`, `generation()`,
+`belongs_to_world(world_identifier)` and `equals(other)`. `EntityRegistry` is
+constructed with a positive world identifier and an optional generation limit
+(default 1000, must be at least 1); a default constructor creates an unbound
+placeholder. Its queries are `world()`, `generation_limit()`, `is_bound()`,
+`is_alive(identity)`, `alive_count()`, `retired_count()`, `slot_count()` and
+`alive_at(slot)`. Mutating operations are `create()` and `destroy(identity)`.
+Alive and retired counts are maintained in O(1). Reuse takes the most recently
+freed slot first and assigns its incremented generation. When a slot at the
+generation limit is destroyed, its generation is not incremented further and
+the slot is retired permanently, avoiding integer wraparound.
+
 ### 5.4 Entity lifecycle protocol
 
 A scene centralizes spawn and despawn in helper methods. Systems enqueue
@@ -233,9 +245,23 @@ ordered list.
 `Pool<T>` does not know whether an identity is still alive in a registry. It
 validates only its own stored identities. Scene despawn helpers must remove
 every component before destroying an identity, and a scene validator checks
-that no pool contains a dead identity. A pool lookup for an identity that was
-never stored or is retired returns no value, but full liveness validation
-belongs to the registry and scene helper.
+that no pool contains a dead identity. If a caller destroys an identity without
+removing its components, the stale entry remains attached to the old identity
+until it is overwritten by a newer generation of the same slot, removed through
+the old identity, or cleared. Full generation checks ensure the new identity
+cannot read that stale entry, and inserting the new generation cleans the old
+slot mapping before storing the new component. Scene code must not rely on
+this misuse; despawn removes pool entries first.
+
+F1 public surface: `Pool<T>` is constructed with a positive owner world (or
+defaults to unbound). Queries are `world()`, `is_bound()`, `length()`,
+`is_empty()`, `contains(identity)`, `get(identity)`, `entity_at(dense_index)`.
+Mutating operations are `insert(identity, component)`, `remove(identity)` and
+`clear()`. `get` returns an optional copy; `insert` returns a boolean and
+replaces an existing entry for the same identity; `remove` returns whether an
+entry was removed. No capacity hint API is exposed because the current
+standard vector does not expose reservation or capacity control. Capacity and
+allocation behavior are documented rather than promised.
 
 ### 6.2 Access and mutation pattern
 
@@ -324,6 +350,15 @@ A scene method drains the queue at a synchronization point:
   consumed prefix. The scene records peak queue length when diagnostics are
   enabled.
 
+F1 public surface: `Queue<T>` is default-constructible and empty. It provides
+`push(value)`, `pop() -> T?`, `length()`, `is_empty()`, `clear()` and
+`compact()`. A pop from an empty queue returns no value. When the queue
+becomes empty the backing vector is cleared immediately. Otherwise, a consumed
+prefix of at least 64 elements that is at least half the backing length
+triggers O(remaining) compaction, preserving FIFO order and bounding the
+popped prefix. `compact()` can be called explicitly at any time. Push, pop and
+compaction are amortized O(1) per element in steady use.
+
 Commands are data, not callbacks. A command describes a request; the scene
 validates and executes it in its own realm. This is what allows user-defined
 commands to use exhaustive `match` while library-defined contracts use
@@ -348,9 +383,12 @@ Recommended use:
 
 `emit(event)` appends to pending. `publish()` replaces visible with pending and
 clears pending. Events emitted after `publish()` wait for the next
-publication. Reading visible events does not consume or modify them; a new
-publication or an explicit clear replaces them. `visible_count()` and
-`visible_at(index)` provide indexed read access with safe bounds checks.
+publication. Publishing an empty pending batch makes the visible batch empty.
+Reading visible events does not consume or modify them; a new publication or
+an explicit clear replaces them. `visible_count()`, `pending_count()` and
+`visible_at(index)` provide counts and indexed read access with safe bounds
+checks. `clear_visible()` clears only the visible batch while preserving
+pending events; `clear()` clears both batches.
 
 Events are small copyable values such as score changes, hits, deaths or
 publication of completed actions. They are not handles to mutable scene state

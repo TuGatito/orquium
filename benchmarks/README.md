@@ -11,7 +11,7 @@ added starting in F1.
    with a fixed seed, fixed data sizes and deterministic work. It must not
    depend on windowing, audio devices or network access.
 2. Each benchmark warms up the code path, runs multiple samples and reports
-   raw sample times plus a summary (minimum and median). Reports include the
+   raw sample times plus a summary (minimum and mean). Reports include the
    command, compiler version, CPU model, operating system and build target.
 3. Timings are measurements, not correctness assertions. A benchmark fails
    only on runtime errors or missing output.
@@ -29,11 +29,11 @@ added starting in F1.
 
 ## Initial benchmark set
 
-| Area | Program (phase) | Workload | Reported metrics |
+| Area | Program | Workload | Reported metrics |
 |---|---|---|---|
-| Component pool | F1 | Insert, lookup, replace, remove and dense traversal for sizes 1k, 10k and 100k | Nanoseconds per operation, total time |
-| Entity registry | F1 | Create/destroy cycles, slot reuse and retirement checks | Operations per second, retirement cost |
-| Queue and event log | F1 | Steady enqueue/drain and publish cycles | Time per item, peak length |
+| Component pool | `storage_pool.pengu` (F1) | Insert, lookup, remove and dense traversal for sizes 1k, 10k and 100k | Minimum and mean nanoseconds per operation |
+| Entity registry | `entity_registry.pengu` (F1) | Create, destroy and slot reuse cycles | Minimum and mean nanoseconds per operation |
+| Queue and event log | `flow.pengu` (F1) | Queue push, drain, steady push/pop and event emit/publish/read | Minimum and mean nanoseconds per operation |
 | Fixed clock and input | F2 | Frame loop with 0, 1 and 4 steps; action queries | Time per frame, gated queries |
 | Asset table | F2 | Request, complete, lookup, release and stale checks | Time per event |
 | Scene loop | F3 | Pong-scale and large scene (tens of thousands of entities) update and draw extraction | Frame time, per-system time |
@@ -50,19 +50,28 @@ across adapters.
 benchmarks/
   README.md          this file
   RESULTS.md         recorded measurements by phase and environment
-  <area>.pengu       standalone benchmark programs added by phases
+  storage_pool.pengu       F1 pool benchmark
+  entity_registry.pengu    F1 registry benchmark
+  flow.pengu               F1 queue and event log benchmark
+  support/                 shared measurement reporting helper
 ```
 
-A benchmark program imports core modules through the package and prints a
-stable, machine-readable summary. Example command once programs exist:
+Run current benchmarks with:
 
 ```sh
-pengu run benchmarks/storage.pengu
+pengu run benchmarks/storage_pool.pengu
+pengu run benchmarks/entity_registry.pengu
+pengu run benchmarks/flow.pengu
 ```
+
+A benchmark program imports core modules through the package and prints
+stable, machine-readable sample and summary lines. Each program ends with a
+checksum so timed work is consumed rather than optimized away.
 
 ## Baseline policy
 
-- F1 establishes the storage and flow baseline.
+- F1 establishes the storage and flow baseline; results are in
+  `benchmarks/RESULTS.md`.
 - F2 adds clock, input, assets and draw-list baselines.
 - F3 adds scene-loop baselines on the reference machine.
 - Each phase gate records new results before the changelog and commit.

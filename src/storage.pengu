@@ -1,0 +1,307 @@
+-- Core entity identity, generational registry and typed component pool.
+--
+-- This module owns the pure storage primitives of Orquium. It has no backend,
+-- UI or unsafe dependencies. Identities are opaque values created only by a
+-- registry; pools are typed sparse sets owned by one world.
+--
+-- Storage runes are default-constructible so they can be fields of user runes.
+-- The default state is unbound (world identifier 0) and inert: it cannot
+-- create, destroy or store entities. A scene constructor replaces unbound
+-- fields with bound ones before exposing them.
+
+realm orquium
+
+-- Opaque identity of one entity in one world.
+--
+-- An EntityId contains its world identifier, slot index and generation number.
+-- It is created only by EntityRegistry. Public queries expose the values and
+-- allow comparison; no public constructor exists.
+rune EntityId
+  private world_identifier: int
+  private slot_index: size_t
+  private generation_number: size_t
+
+  private constructor(world_identifier: int, slot_index: size_t, generation_number: size_t)
+    @world_identifier = world_identifier
+    @slot_index = slot_index
+    @generation_number = generation_number
+
+enchanting EntityId
+  -- World identifier that owns this identity.
+  world = -> int
+    @world_identifier
+
+  -- Zero-based slot index inside the owning registry.
+  index = -> size_t
+    @slot_index
+
+  -- Generation number of this identity within its slot. Starts at 1.
+  generation = -> size_t
+    @generation_number
+
+  -- Returns true when the identity belongs to the given world.
+  belongs_to_world = (world_identifier: int) -> bool
+    @world_identifier == world_identifier
+
+  -- Value equality across world, slot and generation.
+  equals = (other: EntityId) -> bool
+    @world_identifier == other.world_identifier and @slot_index == other.slot_index and @generation_number == other.generation_number
+
+-- Generational entity registry for one world.
+--
+-- Slots are allocated lazily. Destroying an entity retires its current
+-- generation and either increments the slot generation for reuse or retires
+-- the slot permanently when the configured maximum generation has been used.
+-- Creation and destruction are O(1) expected. An unbound registry
+-- (world identifier 0 or generation limit 0) is inert.
+--
+-- A registry does not own components; scenes remove all pool entries through
+-- their despawn helper before calling destroy.
+rune EntityRegistry
+  private world_identifier: int
+  private maximum_generation: size_t
+  private generations: vector<size_t>
+  private alive_flags: vector<int>
+  private free_indices: vector<size_t>
+  private alive_slots: size_t
+  private retired_slots: size_t
+
+  constructor(world_identifier: int = 0, generation_limit: size_t = 1000)
+    @world_identifier = world_identifier
+    @maximum_generation = generation_limit
+    @generations = []
+    @alive_flags = []
+    @free_indices = []
+    @alive_slots = size_t::from(0)
+    @retired_slots = size_t::from(0)
+
+enchanting EntityRegistry
+  -- World identifier stored by the registry. May be 0 when unbound.
+  world = -> int
+    @world_identifier
+
+  -- Maximum generation number a slot may reach before retirement.
+  generation_limit = -> size_t
+    @maximum_generation
+
+  -- True when the registry has a positive world and at least one generation.
+  is_bound = -> bool
+    @world_identifier > 0 and @maximum_generation > 0
+
+  -- Creates a live identity or returns none when unbound.
+  --
+  -- Reuses the most recently freed slot first, with its incremented
+  -- generation. Otherwise allocates a new slot at generation 1.
+  mut create = -> EntityId?
+    if not @is_bound()
+      return none
+    if #@free_indices > 0
+      last_position = #@free_indices - size_t::from(1)
+      slot = @free_indices[last_position]
+      @free_indices.remove_at(last_position)
+      @alive_flags[slot] = 1
+      @alive_slots = @alive_slots + size_t::from(1)
+      return EntityId(@world_identifier, slot, @generations[slot])
+    slot = #@generations
+    generation = size_t::from(1)
+    @generations.push(generation)
+    @alive_flags.push(1)
+    @alive_slots = @alive_slots + size_t::from(1)
+    EntityId(@world_identifier, slot, generation)
+
+  -- Destroys a live identity.
+  --
+  -- Returns false for unbound registries, foreign identities, dead identities
+  -- and identities whose generation does not match the slot. On success the
+  -- slot is either made reusable with the next generation or retired when it
+  -- already uses the maximum generation. Retired slots are never reused.
+  mut destroy = (entity: EntityId) -> bool
+    if not @is_alive(entity)
+      return false
+    slot = entity.index()
+    @alive_flags[slot] = 0
+    @alive_slots = @alive_slots - size_t::from(1)
+    if @generations[slot] < @maximum_generation
+      @generations[slot] = @generations[slot] + size_t::from(1)
+      @free_indices.push(slot)
+    else
+      @retired_slots = @retired_slots + size_t::from(1)
+    true
+
+  -- Returns true only for a live identity created by this registry.
+  is_alive = (entity: EntityId) -> bool
+    if not @is_bound()
+      return false
+    if not entity.belongs_to_world(@world_identifier)
+      return false
+    slot = entity.index()
+    if slot >= #@generations
+      return false
+    if @alive_flags[slot] == 0
+      return false
+    @generations[slot] == entity.generation()
+
+  -- Number of live identities. O(1).
+  alive_count = -> size_t
+    @alive_slots
+
+  -- Number of slots retired after reaching the generation limit. O(1).
+  retired_count = -> size_t
+    @retired_slots
+
+  -- Total slots allocated so far, live, free and retired. O(1).
+  slot_count = -> size_t
+    #@generations
+
+  -- Returns the live identity at a slot index, or none for an empty or retired
+  -- slot. Slot order is index order, not creation or insertion order.
+  alive_at = (slot: size_t) -> EntityId?
+    if not @is_bound()
+      return none
+    if slot >= #@generations
+      return none
+    if @alive_flags[slot] == 0
+      return none
+    EntityId(@world_identifier, slot, @generations[slot])
+
+-- Typed component pool with sparse-set storage.
+--
+-- Components are stored densely with their owning identities in parallel
+-- vectors. A sparse map from slot index to dense index provides O(1) expected
+-- lookup, insertion and removal. Removal uses swap-remove, so dense traversal
+-- order is not insertion order and changes after removals.
+--
+-- A pool validates world membership and full generation identity for stored
+-- entries. It does not know whether an identity is still alive in a registry:
+-- a scene despawn helper must remove components before destroying the
+-- identity, and a scene validator checks that no dead identity remains in a
+-- pool. Components are returned as copies; callers use copy -> compute ->
+-- write-back instead of holding references across scene mutations.
+--
+-- Pool<T> does not require T to be default-constructible. An unbound pool
+-- (world identifier 0) is inert and empty.
+rune Pool<T>
+  private owner_world_identifier: int
+  private sparse_indices: map<size_t, size_t>
+  private components: vector<T>
+  private owners: vector<EntityId>
+
+  constructor(owner_world_identifier: int = 0)
+    @owner_world_identifier = owner_world_identifier
+    @sparse_indices = map<size_t, size_t>{}
+    @components = []
+    @owners = []
+
+enchanting Pool<T>
+  -- World identifier that owns this pool. May be 0 when unbound.
+  world = -> int
+    @owner_world_identifier
+
+  -- True when the pool has a positive owning world.
+  is_bound = -> bool
+    @owner_world_identifier > 0
+
+  -- Number of stored components. O(1).
+  length = -> size_t
+    #@components
+
+  -- True when no component is stored. O(1).
+  is_empty = -> bool
+    #@components == 0
+
+  -- Returns true when a component exists for this exact identity.
+  contains = (entity: EntityId) -> bool
+    @find_dense_index(entity).is_some()
+
+  -- Returns a copy of the component for this identity, or none when absent,
+  -- foreign or from an older generation.
+  get = (entity: EntityId) -> T?
+    dense_index_option = @find_dense_index(entity)
+    if dense_index_option.is_none()
+      return none
+    @components.get(dense_index_option.value())
+
+  -- Returns the owning identity at a dense index, or none when out of range.
+  -- Swaps during removal change dense order.
+  entity_at = (dense_index: size_t) -> EntityId?
+    @owners.get(dense_index)
+
+  -- Inserts a component or replaces the component of the same live identity.
+  --
+  -- Returns false for unbound pools and foreign identities. If a stale entry
+  -- from an older generation of the same slot remains, its mapping and entry
+  -- are cleaned before inserting the new generation.
+  mut insert = (entity: EntityId, component: T) -> bool
+    if not @is_bound()
+      return false
+    if not entity.belongs_to_world(@owner_world_identifier)
+      return false
+    existing_option = @find_dense_index(entity)
+    if existing_option.is_some()
+      existing_index = existing_option.value()
+      @components[existing_index] = component
+      return true
+    stale_option = @sparse_indices.get(entity.index())
+    if stale_option.is_some()
+      stale_index = stale_option.value()
+      if stale_index < #@components
+        stale_owner_option = @owners.get(stale_index)
+        if stale_owner_option.is_some()
+          stale_owner: EntityId = stale_owner_option.value()
+          if stale_owner.index() == entity.index() and stale_owner.generation() != entity.generation()
+            @remove_dense(stale_index)
+      @sparse_indices.remove(entity.index())
+    dense_index = #@components
+    @sparse_indices.remove(entity.index())
+    @sparse_indices.insert(entity.index(), dense_index)
+    @components.push(component)
+    @owners.push(entity)
+    true
+
+  -- Removes the component for this exact identity. O(1) expected.
+  --
+  -- Returns false when the identity is foreign, absent or from an older
+  -- generation. A foreign or older identity never removes a newer entry.
+  mut remove = (entity: EntityId) -> bool
+    dense_index_option = @find_dense_index(entity)
+    if dense_index_option.is_none()
+      return false
+    dense_index = dense_index_option.value()
+    @remove_dense(dense_index)
+    @sparse_indices.remove(entity.index())
+    true
+
+  -- Removes all stored components while keeping the owning world binding.
+  mut clear = -> void
+    @sparse_indices = map<size_t, size_t>{}
+    @components.clear()
+    @owners.clear()
+
+  private find_dense_index = (entity: EntityId) -> size_t?
+    if not @is_bound()
+      return none
+    if not entity.belongs_to_world(@owner_world_identifier)
+      return none
+    sparse_option = @sparse_indices.get(entity.index())
+    if sparse_option.is_none()
+      return none
+    dense_index = sparse_option.value()
+    owner_option = @owners.get(dense_index)
+    if owner_option.is_none()
+      return none
+    stored_owner: EntityId = owner_option.value()
+    if stored_owner.generation() != entity.generation()
+      return none
+    dense_index
+
+  private mut remove_dense = (dense_index: size_t) -> void
+    last_index = #@components - size_t::from(1)
+    if dense_index != last_index
+      moved_component = @components[last_index]
+      moved_owner = @owners[last_index]
+      @components[dense_index] = moved_component
+      @owners[dense_index] = moved_owner
+      @sparse_indices.remove(moved_owner.index())
+      @sparse_indices.insert(moved_owner.index(), dense_index)
+    @components.remove_at(last_index)
+    @owners.remove_at(last_index)

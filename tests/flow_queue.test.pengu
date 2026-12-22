@@ -1,0 +1,147 @@
+-- F1 unit and conformance tests for Queue<T>.
+--
+-- Covers FIFO order, empty behavior, clearing, manual compaction, automatic
+-- compaction under steady use and generic queue use with a command omen.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+
+omen QueueCommand
+  Add(int)
+  Reset
+
+omen SecondaryCommand
+  Keep(int)
+
+test_empty_queue = -> void
+  mut queue = orquium::Queue<int>()
+  test::is_true(queue.is_empty(), "new queue is empty")
+  test::equal(queue.length(), size_t::from(0), "new queue length is zero")
+  test::is_none(queue.pop(), "empty queue pops none")
+  queue.clear()
+  test::is_true(queue.is_empty(), "clearing empty queue keeps it empty")
+  test::equal(queue.length(), size_t::from(0), "cleared empty queue length is zero")
+
+test_fifo_order_and_reuse = -> void
+  mut queue = orquium::Queue<int>()
+  queue.push(10)
+  queue.push(20)
+  queue.push(30)
+  test::equal(queue.length(), size_t::from(3), "three items queued")
+  test::is_false(queue.is_empty(), "non-empty queue reports false")
+  first: int = queue.pop().value()
+  second: int = queue.pop().value()
+  test::equal(first, 10, "first item is FIFO front")
+  test::equal(second, 20, "second item follows FIFO order")
+  test::equal(queue.length(), size_t::from(1), "one item remains")
+  queue.push(40)
+  test::equal(queue.length(), size_t::from(2), "push works after pops")
+  third: int = queue.pop().value()
+  fourth: int = queue.pop().value()
+  test::equal(third, 30, "third item preserves FIFO order")
+  test::equal(fourth, 40, "fourth item preserves FIFO order")
+  test::is_true(queue.is_empty(), "queue is empty after draining")
+  test::is_none(queue.pop(), "drained queue returns none")
+
+  queue.push(50)
+  queue.push(60)
+  first_after_reuse: int = queue.pop().value()
+  test::equal(first_after_reuse, 50, "queue works after becoming empty")
+  queue.clear()
+  test::is_true(queue.is_empty(), "clear removes remaining items")
+  test::equal(queue.length(), size_t::from(0), "clear resets length")
+  test::is_none(queue.pop(), "cleared queue returns none")
+
+test_manual_compaction_preserves_order = -> void
+  mut queue = orquium::Queue<int>()
+  mut value: int = 0
+  while value < 10
+    queue.push(value)
+    value = value + 1
+  mut popped: int = 0
+  while popped < 4
+    consumed: int = queue.pop().value()
+    test::equal(consumed, popped, "popped value before compaction")
+    popped = popped + 1
+  test::equal(queue.length(), size_t::from(6), "six items remain before compaction")
+  queue.compact()
+  test::equal(queue.length(), size_t::from(6), "compaction preserves length")
+  mut expected: int = 4
+  while expected < 10
+    current: int = queue.pop().value()
+    test::equal(current, expected, "compaction preserves FIFO order")
+    expected = expected + 1
+  test::is_true(queue.is_empty(), "queue empties after compacted drain")
+  queue.compact()
+  test::is_true(queue.is_empty(), "compacting empty queue is safe")
+
+test_steady_stream_triggers_automatic_compaction = -> void
+  mut queue = orquium::Queue<int>()
+  mut initial: int = 0
+  while initial < 10
+    queue.push(initial)
+    initial = initial + 1
+  mut next_value: int = 10
+  mut expected: int = 0
+  while expected < 300
+    queue.push(next_value)
+    next_value = next_value + 1
+    consumed: int = queue.pop().value()
+    test::equal(consumed, expected, "steady stream keeps FIFO order across compactions")
+    test::equal(queue.length(), size_t::from(10), "steady stream keeps bounded length")
+    expected = expected + 1
+  while expected < 310
+    remaining: int = queue.pop().value()
+    test::equal(remaining, expected, "remaining items preserve order after auto compaction")
+    expected = expected + 1
+  test::is_true(queue.is_empty(), "steady stream drains cleanly")
+
+test_generic_queue_with_user_commands = -> void
+  mut commands = orquium::Queue<QueueCommand>()
+  mut secondary = orquium::Queue<SecondaryCommand>()
+  commands.push(QueueCommand::Add(4))
+  commands.push(QueueCommand::Reset)
+  commands.push(QueueCommand::Add(9))
+  secondary.push(SecondaryCommand::Keep(7))
+  test::equal(commands.length(), size_t::from(3), "three commands queued")
+  test::equal(secondary.length(), size_t::from(1), "secondary queue has one command")
+  first_option = commands.pop()
+  test::is_some(first_option, "first command exists")
+  first_command: QueueCommand = first_option.value()
+  mut total: int = 0
+  mut reset_count: int = 0
+  match first_command
+    when Add(amount)
+      total = total + amount
+    when Reset
+      reset_count = reset_count + 1
+  test::equal(total, 4, "first command matched with payload")
+  test::equal(reset_count, 0, "reset branch not taken")
+  second_option = commands.pop()
+  second_command: QueueCommand = second_option.value()
+  match second_command
+    when Add(amount)
+      total = total + amount
+    when Reset
+      reset_count = reset_count + 1
+  test::equal(reset_count, 1, "second command matched reset")
+  third_option = commands.pop()
+  third_command: QueueCommand = third_option.value()
+  match third_command
+    when Add(amount)
+      total = total + amount
+    when Reset
+      reset_count = reset_count + 1
+  test::equal(total, 13, "commands applied in order")
+  test::is_none(commands.pop(), "command queue emptied")
+  secondary_command: SecondaryCommand = secondary.pop().value()
+  match secondary_command
+    when Keep(value)
+      test::equal(value, 7, "secondary queue preserved its own command type")
+
+main = -> void
+  test_empty_queue()
+  test_fifo_order_and_reuse()
+  test_manual_compaction_preserves_order()
+  test_steady_stream_triggers_automatic_compaction()
+  test_generic_queue_with_user_commands()

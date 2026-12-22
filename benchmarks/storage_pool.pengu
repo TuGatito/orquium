@@ -1,0 +1,98 @@
+-- F1 benchmark for Pool<T> sparse-set operations.
+--
+-- For each size and sample, measures insertion, lookup, dense traversal and
+-- removal against a freshly bound pool. Entity identities are prepared before
+-- each timed operation so the numbers isolate pool work.
+
+invoke "std/time"
+invoke "std/io"
+invoke "../src/lib" as orquium
+invoke "./support/measurement" as measurement
+
+rune BenchmarkComponent
+  value: int
+
+  constructor(value: int)
+    @value = value
+
+measure_pool_size = (operation_count: size_t, sample_count: size_t, seed_value: int) -> int
+  mut insert_samples: vector<int64_t> = []
+  mut lookup_samples: vector<int64_t> = []
+  mut traverse_samples: vector<int64_t> = []
+  mut remove_samples: vector<int64_t> = []
+  mut checksum: int = 0
+  mut sample_index: size_t = 0
+
+  while sample_index < sample_count
+    mut registry = orquium::EntityRegistry(1)
+    mut identities: vector<orquium::EntityId> = []
+    mut identity_index: size_t = 0
+    while identity_index < operation_count
+      created_option = registry.create()
+      if created_option.is_some()
+        created: orquium::EntityId = created_option.value()
+        identities.push(created)
+      identity_index = identity_index + size_t::from(1)
+
+    mut pool = orquium::Pool<BenchmarkComponent>(1)
+
+    insert_start: int64_t = time::monotonic_nanos()
+    mut index: size_t = 0
+    while index < operation_count
+      entity: orquium::EntityId = identities[index]
+      pool.insert(entity, BenchmarkComponent(seed_value))
+      index = index + size_t::from(1)
+    insert_elapsed: int64_t = time::monotonic_nanos() - insert_start
+    insert_samples.push(insert_elapsed)
+
+    lookup_start: int64_t = time::monotonic_nanos()
+    index = size_t::from(0)
+    while index < operation_count
+      entity: orquium::EntityId = identities[index]
+      component_option = pool.get(entity)
+      if component_option.is_some()
+        component: BenchmarkComponent = component_option.value()
+        checksum = checksum + component.value
+      index = index + size_t::from(1)
+    lookup_elapsed: int64_t = time::monotonic_nanos() - lookup_start
+    lookup_samples.push(lookup_elapsed)
+
+    traverse_start: int64_t = time::monotonic_nanos()
+    mut dense_index: size_t = 0
+    while dense_index < pool.length()
+      entity_option = pool.entity_at(dense_index)
+      if entity_option.is_some()
+        entity: orquium::EntityId = entity_option.value()
+        component_option = pool.get(entity)
+        if component_option.is_some()
+          component: BenchmarkComponent = component_option.value()
+          checksum = checksum + component.value
+      dense_index = dense_index + size_t::from(1)
+    traverse_elapsed: int64_t = time::monotonic_nanos() - traverse_start
+    traverse_samples.push(traverse_elapsed)
+
+    remove_start: int64_t = time::monotonic_nanos()
+    index = size_t::from(0)
+    while index < operation_count
+      entity: orquium::EntityId = identities[index]
+      if pool.remove(entity)
+        checksum = checksum + 1
+      index = index + size_t::from(1)
+    remove_elapsed: int64_t = time::monotonic_nanos() - remove_start
+    remove_samples.push(remove_elapsed)
+
+    sample_index = sample_index + size_t::from(1)
+
+  measurement::report_metric("pool_insert", operation_count, insert_samples)
+  measurement::report_metric("pool_lookup", operation_count, lookup_samples)
+  measurement::report_metric("pool_dense_traversal", operation_count, traverse_samples)
+  measurement::report_metric("pool_remove", operation_count, remove_samples)
+  checksum
+
+main = -> void
+  mut checksum: int = 0
+  samples = size_t::from(5)
+  checksum = checksum + measure_pool_size(size_t::from(1000), samples, 1)
+  checksum = checksum + measure_pool_size(size_t::from(10000), samples, 1)
+  checksum = checksum + measure_pool_size(size_t::from(100000), samples, 1)
+  io::println("storage_pool_checksum #{checksum}")

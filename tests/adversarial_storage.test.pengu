@@ -1,0 +1,197 @@
+-- F1 adversarial storage tests with deterministic pseudo-random sequences.
+--
+-- Compares EntityRegistry and Pool<T> against simple reference models, checks
+-- world isolation, generation retirement without wraparound and stale identity
+-- behavior. Seeds are fixed so failures are reproducible.
+
+invoke "std/test"
+invoke "std/map"
+invoke "../src/lib" as orquium
+
+rune SampleComponent
+  value: int
+
+  constructor(value: int)
+    @value = value
+
+-- Deterministic 16-bit linear congruential generator for test inputs. The
+-- constants keep every intermediate value inside the portable 32-bit int range.
+next_random = (state: int) -> int
+  (state * 25173 + 13849) % 65536
+
+set_expected_value = ( mut model: map<size_t, int>, slot: size_t, value: int) -> void
+  if model.contains_key(slot)
+    model.remove(slot)
+  test::is_true(model.insert(slot, value), "reference model insert succeeds")
+
+remove_expected_value = ( mut model: map<size_t, int>, slot: size_t) -> void
+  if model.contains_key(slot)
+    model.remove(slot)
+  test::is_false(model.contains_key(slot), "reference model entry removed")
+
+test_cross_world_isolation = -> void
+  mut first_registry = orquium::EntityRegistry(101)
+  mut second_registry = orquium::EntityRegistry(202)
+  mut second_pool = orquium::Pool<SampleComponent>(202)
+  first: orquium::EntityId = first_registry.create().value()
+  test::is_true(first.equals(first_registry.alive_at(size_t::from(0)).value()), "first registry reports its identity")
+  test::is_false(second_registry.is_alive(first), "second registry rejects first world identity")
+  test::is_false(second_registry.destroy(first), "second registry cannot destroy first world identity")
+  test::is_false(second_pool.insert(first, SampleComponent(1)), "second pool rejects first world identity")
+  test::is_none(second_pool.get(first), "second pool returns nothing for foreign identity")
+  test::is_false(second_pool.remove(first), "second pool cannot remove foreign identity")
+  test::is_false(second_pool.contains(first), "second pool does not contain foreign identity")
+  test::equal(second_pool.length(), size_t::from(0), "foreign operations leave pool empty")
+
+  second: orquium::EntityId = second_registry.create().value()
+  test::is_true(second_pool.insert(second, SampleComponent(2)), "second pool accepts its own world")
+
+test_registry_random_lifecycle = -> void
+  mut registry = orquium::EntityRegistry(77, size_t::from(1000000))
+  mut live: vector<orquium::EntityId> = []
+  mut state: int = 12345
+  mut operation: size_t = 0
+  while operation < 2000
+    state = next_random(state)
+    should_create = #live == 0 or(state % 3) != 0
+    if should_create
+      created_option = registry.create()
+      test::is_some(created_option, "registry creates while slots are available")
+      if created_option.is_some()
+        created: orquium::EntityId = created_option.value()
+        live.push(created)
+        test::is_true(registry.is_alive(created), "created identity is alive")
+      test::is_true(registry.alive_count() == #live, "created identity counted")
+    else
+      state = next_random(state)
+      chosen_index = size_t::from(state % 1000) % #live
+      removed_option = live.get(chosen_index)
+      test::is_some(removed_option, "chosen live index exists")
+      removed: orquium::EntityId = removed_option.value()
+      test::is_true(registry.destroy(removed), "destroy succeeds for live identity")
+      test::is_false(registry.is_alive(removed), "destroyed identity is no longer alive")
+      test::is_false(registry.destroy(removed), "double destroy fails")
+      live.remove_at(chosen_index)
+      test::equal(registry.alive_count(), #live, "live count after destroy")
+    test::equal(registry.alive_count(), #live, "live count matches reference list")
+    test::is_true(registry.slot_count() >= registry.alive_count(), "slot count covers live identities")
+    test::is_true(registry.retired_count() <= registry.slot_count(), "retired count fits allocated slots")
+    operation = operation + size_t::from(1)
+
+  while #live > 0
+    last_index = #live - size_t::from(1)
+    entity: orquium::EntityId = live[last_index]
+    test::is_true(registry.destroy(entity), "cleanup destroys live identity")
+    live.remove_at(last_index)
+  test::equal(registry.alive_count(), size_t::from(0), "all entities destroyed after random lifecycle")
+
+test_pool_matches_reference_model = -> void
+  mut registry = orquium::EntityRegistry(303, size_t::from(1000000))
+  mut pool = orquium::Pool<SampleComponent>(303)
+  mut live: vector<orquium::EntityId> = []
+  mut expected: map<size_t, int> = map<size_t, int>{}
+  mut initial_index: size_t = 0
+  while initial_index < 24
+    entity: orquium::EntityId = registry.create().value()
+    live.push(entity)
+    initial_index = initial_index + size_t::from(1)
+
+  mut state: int = 54321
+  mut operation: size_t = 0
+  while operation < 2500
+    state = next_random(state)
+    chosen_index = size_t::from(state % 1000) % #live
+    entity_option = live.get(chosen_index)
+    test::is_some(entity_option, "model entity exists")
+    entity: orquium::EntityId = entity_option.value()
+    state = next_random(state)
+    action = state % 5
+
+    if action == 0 or action == 1
+      state = next_random(state)
+      new_value = state % 1000
+      test::is_true(pool.insert(entity, SampleComponent(new_value)), "model insert succeeds")
+      set_expected_value( mut expected, entity.index(), new_value)
+
+    if action == 2
+      expected_option = expected.get(entity.index())
+      component_option = pool.get(entity)
+      if expected_option.is_some()
+        expected_value: int = expected_option.value()
+        test::is_some(component_option, "modeled entity has a component")
+        if component_option.is_some()
+          component: SampleComponent = component_option.value()
+          test::equal(component.value, expected_value, "lookup matches reference model")
+      else
+        test::is_none(component_option, "unmodeled entity has no component")
+
+    if action == 3
+      if expected.contains_key(entity.index())
+        test::is_true(pool.remove(entity), "model remove succeeds")
+        remove_expected_value( mut expected, entity.index())
+      else
+        test::is_false(pool.remove(entity), "removing unmodeled entity fails")
+
+    if action == 4
+      if expected.contains_key(entity.index())
+        pool.remove(entity)
+        remove_expected_value( mut expected, entity.index())
+      old_identity = entity
+      test::is_true(registry.destroy(old_identity), "respawn destroys old identity")
+      replacement_option = registry.create()
+      test::is_some(replacement_option, "respawn creates replacement identity")
+      if replacement_option.is_some()
+        replacement: orquium::EntityId = replacement_option.value()
+        live[chosen_index] = replacement
+        test::is_none(pool.get(old_identity), "old identity cannot read replacement component")
+        test::is_false(pool.remove(old_identity), "old identity cannot remove replacement component")
+
+    test::equal(pool.length(), #expected, "pool length matches model size")
+    mut live_index: size_t = 0
+    while live_index < #live
+      live_entity: orquium::EntityId = live[live_index]
+      model_option = expected.get(live_entity.index())
+      component_option = pool.get(live_entity)
+      if model_option.is_some()
+        model_value: int = model_option.value()
+        test::is_some(component_option, "live modeled entity is stored")
+        if component_option.is_some()
+          stored: SampleComponent = component_option.value()
+          test::equal(stored.value, model_value, "stored value matches model during sweep")
+      else
+        test::is_none(component_option, "live unmodeled entity is absent during sweep")
+      live_index = live_index + size_t::from(1)
+    operation = operation + size_t::from(1)
+
+test_generation_limit_one_retires_every_slot = -> void
+  mut registry = orquium::EntityRegistry(808, size_t::from(1))
+  mut pool = orquium::Pool<SampleComponent>(808)
+  mut cycle: int = 0
+  while cycle < 25
+    created_option = registry.create()
+    test::is_some(created_option, "slot available while below capacity")
+    if created_option.is_some()
+      entity: orquium::EntityId = created_option.value()
+      test::equal(entity.generation(), size_t::from(1), "limit-one slot uses generation one")
+      test::equal(entity.index(), size_t::from(cycle), "limit-one slot index advances after retirement")
+      test::is_true(pool.insert(entity, SampleComponent(cycle)), "component inserted for limit-one slot")
+      test::is_true(registry.destroy(entity), "limit-one slot destroyed")
+      pool.remove(entity)
+      test::is_none(pool.get(entity), "removed component is unreadable")
+      test::is_false(registry.is_alive(entity), "retired limit-one identity is dead")
+      test::equal(registry.retired_count(), size_t::from(cycle + 1), "every limit-one slot retires")
+    cycle = cycle + 1
+  test::equal(registry.alive_count(), size_t::from(0), "no live entities after retirement loop")
+  test::equal(registry.slot_count(), size_t::from(25), "no retired slot was reused")
+  next_option = registry.create()
+  test::is_some(next_option, "fresh slot after retired slots")
+  if next_option.is_some()
+    next_entity: orquium::EntityId = next_option.value()
+    test::equal(next_entity.index(), size_t::from(25), "fresh slot index continues after retired slots")
+    test::equal(next_entity.generation(), size_t::from(1), "fresh slot starts at generation one")
+
+main = -> void
+  test_cross_world_isolation()
+  test_registry_random_lifecycle()
+  test_pool_matches_reference_model()
+  test_generation_limit_one_retires_every_slot()

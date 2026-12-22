@@ -1,0 +1,10 @@
+-- Internal tuning constants shared by pure core modules.
+--
+-- These constants live in a separate realm because PenguScript cannot call
+-- same-realm constants from rune methods without a C++ code-generation issue;
+-- see docs/LANGUAGE_NOTES.md. They are not gameplay configuration.
+
+realm orquium_limits
+
+-- Minimum consumed prefix length before a queue compacts its backing vector.
+const queue_compaction_minimum_count: size_t = 64

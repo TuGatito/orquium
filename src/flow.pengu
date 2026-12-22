@@ -1,0 +1,131 @@
+-- Core deferred communication primitives: FIFO command queue and event log.
+--
+-- Queue<T> stores deferred values for explicit draining. EventLog<T> separates
+-- pending events from the visible batch published to readers. Neither module
+-- knows about scenes, backend types or unsafe storage. Both are
+-- default-constructible fields with an empty valid state.
+
+realm orquium
+
+invoke "./limits" as limits
+
+-- Generic FIFO queue backed by a growable vector and a consumed-prefix index.
+--
+-- Push is amortized O(1), pop is amortized O(1) and compaction is O(remaining).
+-- Popped elements remain in the backing storage until the queue empties or its
+-- consumed prefix becomes large enough to compact. Compaction preserves FIFO
+-- order. Elements are copied in and out; T must be copyable, and commands or
+-- events stored here should be small values.
+rune Queue<T>
+  private elements: vector<T>
+  private head_index: size_t
+
+  constructor()
+    @elements = []
+    @head_index = size_t::from(0)
+
+enchanting Queue<T>
+  -- Number of elements currently available to pop. O(1).
+  length = -> size_t
+    #@elements - @head_index
+
+  -- True when no element is available. O(1).
+  is_empty = -> bool
+    @head_index >= #@elements
+
+  -- Appends an element to the back of the queue. Amortized O(1).
+  mut push = (value: T) -> void
+    @elements.push(value)
+
+  -- Removes and returns the front element, or none when empty. Amortized O(1).
+  --
+  -- When the queue becomes empty the backing vector is cleared immediately.
+  -- Otherwise a large consumed prefix triggers bounded compaction so a
+  -- long-lived queue does not retain an unbounded popped prefix.
+  mut pop = -> T?
+    if @head_index >= #@elements
+      return none
+    value_option = @elements.get(@head_index)
+    @head_index = @head_index + size_t::from(1)
+    @compact_if_needed()
+    value_option
+
+  -- Removes all elements and resets the queue to its empty state. O(n).
+  mut clear = -> void
+    @elements.clear()
+    @head_index = size_t::from(0)
+
+  -- Removes the consumed prefix while preserving the FIFO order of live
+  -- elements. O(remaining). Safe to call at any time.
+  mut compact = -> void
+    if @head_index == 0
+      return
+    if @head_index >= #@elements
+      @elements.clear()
+      @head_index = size_t::from(0)
+      return
+    mut remaining_items: vector<T> = []
+    mut position = @head_index
+    while position < #@elements
+      remaining_items.push(@elements[position])
+      position = position + size_t::from(1)
+    @elements = remaining_items
+    @head_index = size_t::from(0)
+
+  private mut compact_if_needed = -> void
+    if @head_index >= #@elements
+      @elements.clear()
+      @head_index = size_t::from(0)
+      return
+    if @head_index >= limits::queue_compaction_minimum_count and(@head_index * size_t::from(2)) >= #@elements
+      @compact()
+
+-- Double-buffered event publication log.
+--
+-- emit appends to the pending batch. publish replaces the visible batch with
+-- the pending batch and clears pending. Readers only see the visible batch;
+-- reading does not consume or modify it. Events are small copyable values,
+-- not callbacks or references. Publication is explicit so tests and replays
+-- control exactly when events become observable.
+rune EventLog<T>
+  private visible_items: vector<T>
+  private pending_items: vector<T>
+
+  constructor()
+    @visible_items = []
+    @pending_items = []
+
+enchanting EventLog<T>
+  -- Appends an event to the pending batch. O(1) amortized.
+  mut emit = (event: T) -> void
+    @pending_items.push(event)
+
+  -- Replaces the visible batch with the pending batch and clears pending.
+  --
+  -- Publishing an empty pending batch makes the visible batch empty. The
+  -- previous visible batch is discarded. O(n) copy of pending elements.
+  mut publish = -> void
+    @visible_items = @pending_items
+    @pending_items = []
+
+  -- Number of events in the visible batch. O(1).
+  visible_count = -> size_t
+    #@visible_items
+
+  -- Number of events waiting for publication. O(1).
+  pending_count = -> size_t
+    #@pending_items
+
+  -- Returns the visible event at an index, or none when out of range.
+  -- Reading is non-consuming; repeated reads return the same value.
+  visible_at = (index: size_t) -> T?
+    @visible_items.get(index)
+
+  -- Clears only the visible batch. Pending events are unaffected. O(n).
+  mut clear_visible = -> void
+    @visible_items.clear()
+
+  -- Clears both visible and pending events. O(n).
+  mut clear = -> void
+    @visible_items.clear()
+    @pending_items.clear()

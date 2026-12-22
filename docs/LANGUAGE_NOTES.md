@@ -258,7 +258,47 @@ list.
 - Generated `.pengu-cache` directories are build artifacts and are ignored by
   Git.
 
-## 12. Design checklist derived from these findings
+## 12. F1 implementation notes
+
+These findings appeared while implementing and testing the production storage
+and flow modules.
+
+- **`int` is 32 bits in the portable model.** Arithmetic such as a 31-bit
+  linear congruential generator overflows an `int` quickly. Use `int64_t` for
+  nanosecond timestamps and totals, and keep test generator intermediates
+  inside the 32-bit range. Narrowing casts from a wider integer to `int` are
+  not a safe implicit conversion.
+- **`#length as double` parses the cast inside the length expression.** The
+  form `#samples as double` is interpreted as the length of `samples as
+  double`, which fails because a vector cannot be cast to double. Parenthesize
+  the length: `(#samples) as double`. This matters in benchmark reporting.
+- **`map` has different method sets depending on imports.** Basic indexing,
+  `.get`, `.insert` and `.remove` are available with the built-in map. Helper
+  methods such as `contains_key` come from `invoke "std/map"` and require that
+  import. The standard map has no `.clear()` method; production code resets a
+  map field with `@field = map<K, V>{}`. Tests that use `contains_key` invoke
+  `std/map` explicitly.
+- **Mutating methods require a mutable receiver even for setup code.** Any
+  variable that calls `create`, `destroy`, `insert`, `remove`, `push`, `pop`,
+  `emit`, `publish`, `clear` or `compact` must be declared `mut`, regardless of
+  whether the test treats the call as read-only setup. Error `E0406` reports
+  this when a receiver is immutable.
+- **Extract generic optionals into explicitly typed locals before conversion.**
+  Calling `int64_t::from(optional_value.value())` directly on a value from a
+  generic container can infer the value as an unresolved `T`. Bind a typed
+  local first (`popped_value: int = popped.value()`) and convert that.
+- **Effect-only `if` blocks used as expressions must have compatible branch
+  types.** A branch whose last expression is `map.insert` (bool), `vector
+  .remove_at` (value) or another non-void call can make the enclosing `if`
+  expression differ from a void sibling branch. End effect-only branches with
+  a void assertion, a void helper call or a binding declaration, or use
+  separate `if` statements for independent actions. This is the same rule as
+  `match` branches in section 5.
+- **Top-level test helpers can take a mutable map parameter.** A helper such
+  as `set_expected_value(mut model: map<size_t, int>, ...)` works and keeps
+  reference-model test branches void and readable. Callers pass `mut model`.
+
+## 13. Design checklist derived from these findings
 
 Before adding a public API or example, verify:
 

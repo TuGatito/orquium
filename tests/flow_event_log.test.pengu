@@ -1,0 +1,112 @@
+-- F1 unit and conformance tests for EventLog<T>.
+--
+-- Covers pending/visible isolation, explicit publication, replacement of the
+-- visible batch, non-consuming reads, empty publication and controlled clear.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+
+rune HitEvent
+  target: string
+  damage: int
+
+  constructor(target: string, damage: int)
+    @target = target
+    @damage = damage
+
+test_events_are_pending_until_published = -> void
+  mut log = orquium::EventLog<int>()
+  test::equal(log.visible_count(), size_t::from(0), "new log has no visible events")
+  test::equal(log.pending_count(), size_t::from(0), "new log has no pending events")
+  test::is_none(log.visible_at(size_t::from(0)), "empty log has no visible event")
+  log.emit(4)
+  log.emit(7)
+  test::equal(log.pending_count(), size_t::from(2), "two events pending")
+  test::equal(log.visible_count(), size_t::from(0), "pending events are not visible")
+  test::is_none(log.visible_at(size_t::from(0)), "no visible event before publish")
+  log.publish()
+  test::equal(log.pending_count(), size_t::from(0), "publish clears pending")
+  test::equal(log.visible_count(), size_t::from(2), "publish exposes pending events")
+  first = log.visible_at(size_t::from(0))
+  second = log.visible_at(size_t::from(1))
+  test::is_some(first, "first visible event exists")
+  test::is_some(second, "second visible event exists")
+  first_value: int = first.value()
+  second_value: int = second.value()
+  test::equal(first_value, 4, "first event preserved")
+  test::equal(second_value, 7, "second event preserved")
+  test::is_none(log.visible_at(size_t::from(2)), "out of range visible read is none")
+
+test_publish_replaces_visible_batch = -> void
+  mut log = orquium::EventLog<int>()
+  log.emit(1)
+  log.emit(2)
+  log.publish()
+  test::equal(log.visible_count(), size_t::from(2), "initial visible batch published")
+  log.emit(3)
+  test::equal(log.visible_count(), size_t::from(2), "old visible batch remains while new event is pending")
+  test::equal(log.pending_count(), size_t::from(1), "new event is pending")
+  log.publish()
+  test::equal(log.visible_count(), size_t::from(1), "new publication replaces visible batch")
+  replacement = log.visible_at(size_t::from(0))
+  replacement_value: int = replacement.value()
+  test::equal(replacement_value, 3, "replacement batch contains only new event")
+  test::is_none(log.visible_at(size_t::from(1)), "old visible events are gone")
+  log.publish()
+  test::equal(log.visible_count(), size_t::from(0), "empty publish clears visible batch")
+  test::is_none(log.visible_at(size_t::from(0)), "empty publish leaves no visible event")
+
+test_visible_reads_are_non_consuming = -> void
+  mut log = orquium::EventLog<int>()
+  log.emit(5)
+  log.publish()
+  first_read = log.visible_at(size_t::from(0))
+  second_read = log.visible_at(size_t::from(0))
+  first_value: int = first_read.value()
+  second_value: int = second_read.value()
+  test::equal(first_value, 5, "first read value")
+  test::equal(second_value, 5, "second read value stays available")
+  test::equal(log.visible_count(), size_t::from(1), "reading does not consume visible batch")
+  test::equal(log.pending_count(), size_t::from(0), "reading does not alter pending batch")
+
+test_clear_operations_are_controlled = -> void
+  mut log = orquium::EventLog<int>()
+  log.emit(10)
+  log.publish()
+  log.emit(20)
+  log.clear_visible()
+  test::equal(log.visible_count(), size_t::from(0), "clear_visible removes visible events")
+  test::equal(log.pending_count(), size_t::from(1), "clear_visible keeps pending events")
+  log.publish()
+  test::equal(log.visible_count(), size_t::from(1), "pending event survives to publication")
+  visible_value: int = log.visible_at(size_t::from(0)).value()
+  test::equal(visible_value, 20, "surviving event value")
+  log.emit(30)
+  log.clear()
+  test::equal(log.visible_count(), size_t::from(0), "clear removes visible events")
+  test::equal(log.pending_count(), size_t::from(0), "clear removes pending events")
+  test::is_none(log.visible_at(size_t::from(0)), "cleared log has no visible events")
+  log.publish()
+  test::equal(log.visible_count(), size_t::from(0), "publishing cleared log stays empty")
+
+test_struct_events_are_copied_through_publication = -> void
+  mut log = orquium::EventLog<HitEvent>()
+  log.emit(HitEvent("goblin", 3))
+  log.emit(HitEvent("goblin", 4))
+  log.publish()
+  test::equal(log.visible_count(), size_t::from(2), "two structured events visible")
+  first = log.visible_at(size_t::from(0))
+  second = log.visible_at(size_t::from(1))
+  first_event: HitEvent = first.value()
+  second_event: HitEvent = second.value()
+  test::equal(first_event.target, "goblin", "first event target")
+  test::equal(first_event.damage, 3, "first event damage")
+  test::equal(second_event.damage, 4, "second event damage")
+  test::is_none(log.visible_at(size_t::from(2)), "structured log respects bounds")
+
+main = -> void
+  test_events_are_pending_until_published()
+  test_publish_replaces_visible_batch()
+  test_visible_reads_are_non_consuming()
+  test_clear_operations_are_controlled()
+  test_struct_events_are_copied_through_publication()

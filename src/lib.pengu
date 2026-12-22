@@ -5,14 +5,17 @@
 -- backend-neutral frame contracts. Backends live in separate adapter packages
 -- and never become dependencies of this module.
 --
--- This file currently contains the F0 package skeleton. Public modules are
--- added by later implementation phases as described in docs/DESIGN.md.
+-- Importing this entry point loads and exposes the public core modules in the
+-- shared `orquium` realm: storage primitives in src/storage.pengu (EntityId,
+-- EntityRegistry, Pool<T>) and flow primitives in src/flow.pengu (Queue<T>,
+-- EventLog<T>). Later phases add frame, input, render, asset and UI modules to
+-- the same public realm.
 
 realm orquium
 
+invoke "./storage" as storage
+invoke "./flow" as flow
+
 -- Returns the library version from the package manifest convention.
---
--- F0 exposes only this identity probe so tooling can verify that the pure
--- package compiles, links against the standard library, and produces docs.
 identity = -> string
   "0.1.0"

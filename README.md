@@ -10,9 +10,11 @@ as raylib can execute without leaking into gameplay code.
 
 ## Status
 
-The project is in F0, the contract and language-viability phase. The package
-skeleton, compile-time spikes and design documents are present; the production
-core is implemented in the following phases. See `CHANGELOG.md`.
+F1 is implemented. The pure core provides production entity identities, a
+generational registry, typed sparse-set component pools, a FIFO command queue
+and a double-buffered event log, backed by unit, adversarial and benchmark
+coverage. Frame, input, render and UI modules are added in later phases. See
+`CHANGELOG.md`.
 
 ## Principles
 
@@ -61,25 +63,61 @@ never imported by the core.
 
 ```text
 pengu.toml            Pure package manifest
-pengu.lock            Verified dependency lock (empty dependency set in F0)
-src/                  Pure package entry point
-tests/spikes/         Compile-time viability programs for F0
+pengu.lock            Verified dependency lock (empty dependency set in F0/F1)
+src/lib.pengu         Public entry point (realm orquium)
+src/storage.pengu     EntityId, EntityRegistry, Pool<T>
+src/flow.pengu        Queue<T>, EventLog<T>
+src/limits.pengu      Internal tuning constants
+tests/                F1 unit, conformance and adversarial tests
+tests/spikes/         F0 viability programs kept as regression evidence
 docs/                 Contracts, language notes, decisions and test matrix
-benchmarks/           Reproducible benchmark conventions
+benchmarks/           Benchmark programs, results and reporting rules
 ```
+
+## Quick example
+
+```pengu
+invoke "orquium/src/lib" as orquium
+
+rune Position
+  x: double
+  y: double
+
+  constructor(x: double, y: double)
+    @x = x
+    @y = y
+
+create_player = (mut scene_registry: orquium::EntityRegistry, mut positions: orquium::Pool<Position>) -> orquium::EntityId?
+  entity_option = scene_registry.create()
+  if entity_option.is_none()
+    return none
+  entity: orquium::EntityId = entity_option.value()
+  if not positions.insert(entity, Position(0.0, 0.0))
+    scene_registry.destroy(entity)
+    return none
+  entity
+```
+
+`Position` has no default constructor requirement. Entities are created only by
+`EntityRegistry`; reading a component returns a copied optional value and
+mutations are written back through the owning pool.
+
 
 ## Verification
 
 ```sh
 pengu check src/lib.pengu
-pengu test tests/spikes
-pengu fmt --check src tests
+pengu test tests
+pengu fmt --check src tests benchmarks
 pengu doc --out /tmp/orquium-api
 pengu audit
 ```
 
-Individual spike programs can also be run directly, for example
-`pengu run tests/spikes/application.test.pengu`.
+Individual test programs can be run directly, for example
+`pengu run tests/storage_pool.test.pengu`. Run F1 benchmarks with
+`pengu run benchmarks/storage_pool.pengu`,
+`pengu run benchmarks/entity_registry.pengu` and
+`pengu run benchmarks/flow.pengu`.
 
 ## Documentation
 
@@ -94,6 +132,8 @@ Individual spike programs can also be run directly, for example
 - [Test matrix](docs/TEST_MATRIX.md) — required coverage and verification
   commands.
 - [Benchmarks](benchmarks/README.md) — measurement rules and reporting format.
+- [Benchmark results](benchmarks/RESULTS.md) — F1 environment and recorded
+  measurements.
 
 ## License
 

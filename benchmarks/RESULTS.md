@@ -1,0 +1,113 @@
+# Benchmark Results
+
+## F1 — Storage and flow baseline
+
+**Environment**
+
+- CPU: Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz
+- OS kernel: Linux 7.3.9-300.fc45.x86_64
+- Compiler: PenguScript 0.4.0, pengu toolchain 0.1.0
+- Native C++ compiler: g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+- Samples per metric: 5 after no separate warmup; each sample uses fresh
+  containers and identity preparation outside timed regions
+- Target: native C++
+
+All values below are nanoseconds per operation from the summary lines printed
+by the benchmark programs. Raw sample lines are produced by each program and
+can be captured by redirecting its output. Results are informational for this
+machine; benchmarks are not pass/fail thresholds.
+
+### Component pool
+
+Command:
+
+```sh
+pengu run benchmarks/storage_pool.pengu
+```
+
+| Operation | Size | Minimum ns/op | Mean ns/op |
+|---|---:|---:|---:|
+| insert | 1,000 | 2,997.749 | 3,031.819 |
+| lookup | 1,000 | 1,021.071 | 1,029.243 |
+| dense traversal | 1,000 | 1,052.271 | 1,076.247 |
+| remove | 1,000 | 2,550.833 | 2,626.454 |
+| insert | 10,000 | 3,110.594 | 3,778.811 |
+| lookup | 10,000 | 757.177 | 1,069.348 |
+| dense traversal | 10,000 | 924.149 | 1,138.052 |
+| remove | 10,000 | 2,544.100 | 2,828.238 |
+| insert | 100,000 | 3,744.591 | 3,838.524 |
+| lookup | 100,000 | 999.265 | 1,026.716 |
+| dense traversal | 100,000 | 1,035.482 | 1,069.945 |
+| remove | 100,000 | 2,404.642 | 2,560.502 |
+
+Per-operation times remain in the same order of magnitude across the three
+sizes, consistent with expected O(1) sparse-set operations. Timings include
+checked standard-library access, value copies and identity collection outside
+timed insert. Checksum: `1665000`.
+
+### Entity registry
+
+Command:
+
+```sh
+pengu run benchmarks/entity_registry.pengu
+```
+
+| Operation | Size | Minimum ns/op | Mean ns/op |
+|---|---:|---:|---:|
+| create | 1,000 | 709.978 | 735.997 |
+| destroy | 1,000 | 698.192 | 725.486 |
+| reuse cycle (create + destroy) | 1,000 | 1,160.078 | 1,182.487 |
+| create | 10,000 | 586.587 | 689.456 |
+| destroy | 10,000 | 577.845 | 635.237 |
+| reuse cycle (create + destroy) | 10,000 | 1,019.468 | 1,078.625 |
+| create | 100,000 | 654.354 | 665.621 |
+| destroy | 100,000 | 583.565 | 608.440 |
+| reuse cycle (create + destroy) | 100,000 | 1,019.393 | 1,063.738 |
+
+Create and destroy remain roughly constant across sizes. The create sample
+includes pushing created identities into the collection used by the destroy
+sample. Checksum: `1110000`.
+
+### Queue and event log
+
+Command:
+
+```sh
+pengu run benchmarks/flow.pengu
+```
+
+| Operation | Size | Minimum ns/op | Mean ns/op |
+|---|---:|---:|---:|
+| queue push | 1,000 | 23.022 | 24.509 |
+| queue pop | 1,000 | 956.101 | 1,035.744 |
+| queue steady push + pop | 1,000 | 619.636 | 640.615 |
+| event emit | 1,000 | 23.812 | 27.526 |
+| event publish | 1,000 | 0.608 | 3.898 |
+| event visible read | 1,000 | 521.237 | 525.795 |
+| queue push | 10,000 | 18.558 | 22.426 |
+| queue pop | 10,000 | 774.657 | 986.232 |
+| queue steady push + pop | 10,000 | 554.404 | 599.339 |
+| event emit | 10,000 | 21.295 | 23.899 |
+| event publish | 10,000 | 0.367 | 0.724 |
+| event visible read | 10,000 | 374.525 | 475.228 |
+| queue push | 100,000 | 18.101 | 20.028 |
+| queue pop | 100,000 | 779.984 | 808.650 |
+| queue steady push + pop | 100,000 | 462.397 | 488.990 |
+| event emit | 100,000 | 17.156 | 20.078 |
+| event publish | 100,000 | 0.285 | 0.733 |
+| event visible read | 100,000 | 379.069 | 424.014 |
+
+Queue push and emit are low-cost appends. Drain and visible reads include
+checked indexed access and copying values into the checksum. Steady push + pop
+remains bounded after automatic compaction. Event publish is very cheap in
+these runs, consistent with vector-backed batch replacement; the result should
+not be generalized to other element types or runtimes. Checksum:
+`75751119000`.
+
+## Recording future results
+
+When a phase changes a measured path or adds a benchmark, append a dated
+section with the environment header, exact commands, table of results and
+checksum. Keep raw sample data in the captured output if further analysis is
+needed.

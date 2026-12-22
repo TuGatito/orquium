@@ -1,0 +1,161 @@
+-- F1 unit and conformance tests for Pool<T>.
+--
+-- Covers sparse-set insert, replacement, lookup, swap-remove, dense owner
+-- access, clear, multiple component types, world checks, unbound pools and
+-- stale-generation cleanup.
+
+invoke "std/test"
+invoke "../src/lib" as orquium
+
+rune Position
+  x: double
+  y: double
+
+  constructor(x: double, y: double)
+    @x = x
+    @y = y
+
+rune Label
+  text: string
+
+  constructor(text: string)
+    @text = text
+
+test_unbound_pool_is_inert = -> void
+  mut source = orquium::EntityRegistry(1)
+  entity: orquium::EntityId = source.create().value()
+  mut pool = orquium::Pool<Position>()
+  test::is_false(pool.is_bound(), "default pool is unbound")
+  test::equal(pool.world(), 0, "default pool world is zero")
+  test::is_true(pool.is_empty(), "default pool is empty")
+  test::equal(pool.length(), size_t::from(0), "default pool length is zero")
+  test::is_false(pool.insert(entity, Position(1.0, 2.0)), "unbound pool rejects insert")
+  test::is_none(pool.get(entity), "unbound pool has no component")
+  test::is_false(pool.remove(entity), "unbound pool rejects remove")
+  test::is_false(pool.contains(entity), "unbound pool contains nothing")
+  test::is_none(pool.entity_at(size_t::from(0)), "unbound pool has no owner")
+  pool.clear()
+  test::equal(pool.length(), size_t::from(0), "clear keeps unbound pool empty")
+
+test_insert_lookup_replace_and_swap_remove = -> void
+  mut registry = orquium::EntityRegistry(1)
+  mut pool = orquium::Pool<Position>(1)
+  first: orquium::EntityId = registry.create().value()
+  second: orquium::EntityId = registry.create().value()
+  third: orquium::EntityId = registry.create().value()
+  test::is_true(pool.is_bound(), "pool is bound")
+  test::is_true(pool.insert(first, Position(1.0, 2.0)), "first inserted")
+  test::is_true(pool.insert(second, Position(3.0, 4.0)), "second inserted")
+  test::is_true(pool.insert(third, Position(5.0, 6.0)), "third inserted")
+  test::equal(pool.length(), size_t::from(3), "three components stored")
+  test::is_false(pool.is_empty(), "non-empty pool reports false")
+  test::is_true(pool.contains(first), "first is present")
+  test::is_true(pool.contains(second), "second is present")
+  test::is_true(pool.contains(third), "third is present")
+
+  first_position: Position = pool.get(first).value()
+  test::equal(first_position.x, 1.0, "first x")
+  test::equal(first_position.y, 2.0, "first y")
+  test::is_true(pool.entity_at(size_t::from(0)).value().equals(first), "first is at dense zero")
+  test::is_true(pool.entity_at(size_t::from(1)).value().equals(second), "second is at dense one")
+  test::is_true(pool.entity_at(size_t::from(2)).value().equals(third), "third is at dense two")
+  test::is_none(pool.entity_at(size_t::from(3)), "dense index out of range has no owner")
+
+  test::is_true(pool.insert(second, Position(30.0, 40.0)), "replacement succeeds")
+  test::equal(pool.length(), size_t::from(3), "replacement does not grow pool")
+  second_position: Position = pool.get(second).value()
+  test::equal(second_position.x, 30.0, "replacement x")
+  test::equal(second_position.y, 40.0, "replacement y")
+
+  test::is_true(pool.remove(first), "first removed")
+  test::is_false(pool.remove(first), "second removal fails")
+  test::equal(pool.length(), size_t::from(2), "two components remain")
+  test::is_false(pool.contains(first), "first is absent")
+  test::is_none(pool.get(first), "first lookup is empty")
+  test::is_true(pool.entity_at(size_t::from(0)).value().equals(third), "swap-remove moves third to index zero")
+  test::is_true(pool.entity_at(size_t::from(1)).value().equals(second), "second stays at index one")
+  test::is_none(pool.entity_at(size_t::from(2)), "last dense slot is gone")
+  moved_third: Position = pool.get(third).value()
+  test::equal(moved_third.x, 5.0, "moved third keeps x")
+  test::equal(moved_third.y, 6.0, "moved third keeps y")
+  remaining_second: Position = pool.get(second).value()
+  test::equal(remaining_second.x, 30.0, "second keeps replacement x after swap")
+
+  test::is_true(pool.remove(second), "second removed")
+  test::equal(pool.length(), size_t::from(1), "one component remains")
+  test::is_true(pool.entity_at(size_t::from(0)).value().equals(third), "third remains at index zero")
+
+  pool.clear()
+  test::is_true(pool.is_empty(), "clear empties pool")
+  test::equal(pool.length(), size_t::from(0), "clear resets length")
+  test::is_none(pool.entity_at(size_t::from(0)), "clear removes owners")
+  test::is_false(pool.contains(third), "clear removes components")
+  test::equal(pool.world(), 1, "clear keeps world binding")
+  test::is_true(pool.insert(third, Position(7.0, 8.0)), "pool remains usable after clear")
+  test::equal(pool.length(), size_t::from(1), "reinserted component stored")
+
+test_independent_pools_for_different_types = -> void
+  mut registry = orquium::EntityRegistry(2)
+  mut positions = orquium::Pool<Position>(2)
+  mut labels = orquium::Pool<Label>(2)
+  entity: orquium::EntityId = registry.create().value()
+  test::is_true(positions.insert(entity, Position(1.0, 1.0)), "position inserted")
+  test::is_true(labels.insert(entity, Label("hero")), "label inserted")
+  test::equal(positions.length(), size_t::from(1), "position pool has one component")
+  test::equal(labels.length(), size_t::from(1), "label pool has one component")
+  test::is_true(labels.remove(entity), "label removed")
+  test::is_none(labels.get(entity), "label is gone")
+  test::is_true(positions.contains(entity), "position survives label removal")
+  position: Position = positions.get(entity).value()
+  test::equal(position.x, 1.0, "position remains readable")
+
+test_world_membership_is_enforced = -> void
+  mut first_registry = orquium::EntityRegistry(10)
+  mut second_registry = orquium::EntityRegistry(20)
+  first_entity: orquium::EntityId = first_registry.create().value()
+  second_entity: orquium::EntityId = second_registry.create().value()
+  mut pool = orquium::Pool<Position>(20)
+  test::is_false(pool.insert(first_entity, Position(1.0, 2.0)), "foreign entity rejected by insert")
+  test::is_none(pool.get(first_entity), "foreign entity has no component")
+  test::is_false(pool.remove(first_entity), "foreign entity rejected by remove")
+  test::is_false(pool.contains(first_entity), "foreign entity is not contained")
+  test::equal(pool.length(), size_t::from(0), "foreign rejections leave pool empty")
+  test::is_true(pool.insert(second_entity, Position(3.0, 4.0)), "same-world entity accepted")
+  second_position: Position = pool.get(second_entity).value()
+  test::equal(second_position.x, 3.0, "same-world component x")
+  test::equal(second_position.y, 4.0, "same-world component y")
+
+test_stale_generation_entries_are_cleaned = -> void
+  mut registry = orquium::EntityRegistry(5)
+  mut pool = orquium::Pool<Position>(5)
+  first_generation: orquium::EntityId = registry.create().value()
+  test::is_true(pool.insert(first_generation, Position(1.0, 1.0)), "first generation inserted")
+  test::is_true(registry.destroy(first_generation), "first generation destroyed")
+
+  second_generation: orquium::EntityId = registry.create().value()
+  test::equal(second_generation.index(), first_generation.index(), "slot reused")
+  test::is_true(pool.contains(first_generation), "stale entry remains until removed or overwritten")
+  test::is_true(pool.insert(second_generation, Position(2.0, 2.0)), "new generation inserted over stale slot")
+  test::equal(pool.length(), size_t::from(1), "stale entry is replaced, not duplicated")
+  test::is_none(pool.get(first_generation), "old generation cannot read the replacement component")
+  test::is_false(pool.contains(first_generation), "old generation no longer finds an entry")
+  test::is_false(pool.remove(first_generation), "old generation cannot remove replacement")
+  second_position: Position = pool.get(second_generation).value()
+  test::equal(second_position.x, 2.0, "new generation component x")
+  test::equal(second_position.y, 2.0, "new generation component y")
+
+  test::is_true(registry.destroy(second_generation), "second generation destroyed")
+  third_generation: orquium::EntityId = registry.create().value()
+  test::is_true(pool.insert(third_generation, Position(3.0, 3.0)), "third generation inserts over stale slot")
+  test::equal(pool.length(), size_t::from(1), "third generation also replaces stale entry")
+  test::is_none(pool.get(second_generation), "second generation no longer readable")
+  third_position: Position = pool.get(third_generation).value()
+  test::equal(third_position.x, 3.0, "third generation component x")
+  test::is_true(pool.entity_at(size_t::from(0)).value().equals(third_generation), "dense owner is third generation")
+
+main = -> void
+  test_unbound_pool_is_inert()
+  test_insert_lookup_replace_and_swap_remove()
+  test_independent_pools_for_different_types()
+  test_world_membership_is_enforced()
+  test_stale_generation_entries_are_cleaned()
