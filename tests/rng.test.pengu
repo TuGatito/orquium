@@ -73,6 +73,17 @@ test_ranges_chance_and_forks = -> void
       diverged = true
   test::is_false(diverged, "equal seeds replay identically")
 
+test_large_integer_range_uses_full_span = -> void
+  mut generator = orquium::Rng(int64_t::from(12345))
+  mut saw_positive: bool = false
+  for index in 0..<64
+    value: int = generator.next_range_int(-2147483647, 2147483647)
+    test::is_true(value >= -2147483647 and value <= 2147483647, "wide range stays within int bounds")
+    if value > 0
+      saw_positive = true
+  test::is_true(saw_positive, "wide range reaches the upper half of the span")
+
 main = -> void
+  test_large_integer_range_uses_full_span()
   test_reference_vector_and_serialization()
   test_ranges_chance_and_forks()

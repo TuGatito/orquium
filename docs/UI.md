@@ -45,8 +45,9 @@ No Tesela type enters `orquium`; no backend type enters `orquium-tesela`.
 `FrameInput`:
 
 - pointer position, left/right held and edge flags, touch-first-pointer
-  fallback, wheel delta scaled to scroll points and double-click detection
-  from retained frame deltas;
+  fallback (the first touch also synthesizes left press/release edges when the
+  mouse is not active), wheel delta scaled to scroll points and double-click
+  detection from retained frame deltas;
 - keyboard press edges for Tab, Enter, Space, Escape, arrows, Home/End,
   PageUp/PageDown, Backspace and Delete with Shift/Ctrl modifiers;
 - text from `InputSnapshot.text_input()`;

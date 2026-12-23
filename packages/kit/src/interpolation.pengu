@@ -24,14 +24,9 @@ capture_previous_transforms = ( mut interpolations: orquium::Pool<VisualInterpol
     if entity_option.is_some()
       entity: orquium::EntityId = entity_option.value()
       transform_option = transforms.get(entity)
-      existing_option = interpolations.get(entity)
       if transform_option.is_some()
         current: orquium::Transform2D = transform_option.value()
-        if existing_option.is_some()
-          existing: VisualInterpolation2D = existing_option.value()
-          interpolations.insert(entity, VisualInterpolation2D(existing.current, existing.current))
-        else
-          interpolations.insert(entity, VisualInterpolation2D(current, current))
+        interpolations.insert(entity, VisualInterpolation2D(current, current))
         captured_count = captured_count + size_t::from(1)
     dense_index = dense_index + size_t::from(1)
   captured_count

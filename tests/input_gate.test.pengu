@@ -91,12 +91,17 @@ test_modal_and_keyboard_capture = -> void
 
   mut capture_claims = orquium::UiClaims()
   capture_claims.capture_keyboard( true)
-  gate.begin_frame(raw, capture_claims, false)
-  test::is_false(gate.gameplay_input().is_key_down(orquium::key_a), "keyboard capture blocks held key")
-  test::is_false(gate.gameplay_input().was_key_pressed(orquium::key_a), "keyboard capture blocks key edge")
-  test::equal(gate.gameplay_input().text_input(), "", "keyboard capture blocks text")
-  test::is_true(gate.gameplay_input().is_pointer_button_down(orquium::pointer_button_left), "keyboard capture leaves pointer")
-  fixed = gate.fixed_step_input(0)
+  mut capture_gate = orquium::InputGate()
+  mut capture_raw = orquium::InputSnapshot()
+  capture_raw.set_key(orquium::key_a, true)
+  capture_raw.set_text_input("abc")
+  capture_raw.set_pointer_button(orquium::pointer_button_left, true)
+  capture_gate.begin_frame(capture_raw, capture_claims, false)
+  test::is_false(capture_gate.gameplay_input().is_key_down(orquium::key_a), "keyboard capture blocks held key")
+  test::is_false(capture_gate.gameplay_input().was_key_pressed(orquium::key_a), "keyboard capture blocks key edge")
+  test::equal(capture_gate.gameplay_input().text_input(), "", "keyboard capture blocks text")
+  test::is_true(capture_gate.gameplay_input().is_pointer_button_down(orquium::pointer_button_left), "keyboard capture leaves pointer")
+  fixed = capture_gate.fixed_step_input(0)
   test::is_false(fixed.is_key_down(orquium::key_a), "captured key absent from fixed step")
 
 test_edges_text_wheel_and_motion_latch_across_zero_step_frames = -> void
@@ -195,8 +200,24 @@ test_pointer_suppression_across_claim_boundary = -> void
   step = gate.fixed_step_input(0)
   test::is_false(step.was_key_pressed(orquium::key_w), "reset_latches discards pending edges")
 
+test_pointer_suppression_across_modal_boundary = -> void
+  mut gate = orquium::InputGate()
+  empty_claims = orquium::UiClaims()
+  mut raw = orquium::InputSnapshot()
+  raw.set_pointer_button(orquium::pointer_button_left, true)
+  gate.begin_frame(raw, empty_claims, true)
+  test::is_false(gate.gameplay_input().is_pointer_button_down(orquium::pointer_button_left), "modal hides held pointer")
+  raw.clear_frame_edges()
+  gate.begin_frame(raw, empty_claims, false)
+  test::is_false(gate.gameplay_input().is_pointer_button_down(orquium::pointer_button_left), "button held through modal stays suppressed")
+  test::is_false(gate.gameplay_input().was_pointer_button_pressed(orquium::pointer_button_left), "no phantom press after modal")
+  raw.set_pointer_button(orquium::pointer_button_left, false)
+  gate.begin_frame(raw, empty_claims, false)
+  test::is_false(gate.gameplay_input().was_pointer_button_released(orquium::pointer_button_left), "release after modal is suppressed")
+
 main = -> void
   test_pointer_claims_block_gameplay_not_ui()
+  test_pointer_suppression_across_modal_boundary()
   test_ui_claim_clipping_and_clearing()
   test_modal_and_keyboard_capture()
   test_edges_text_wheel_and_motion_latch_across_zero_step_frames()

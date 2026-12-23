@@ -350,6 +350,8 @@ enchanting Camera2D
     Vector2(@offset.x + rotated_x * @zoom, @offset.y + rotated_y * @zoom)
 
   screen_to_world = (screen_position: Vector2) -> Vector2
+    if @zoom == 0.0 or not math::is_finite(@zoom)
+      return Vector2(@target.x, @target.y)
     scaled_x = (screen_position.x - @offset.x) / @zoom
     scaled_y = (screen_position.y - @offset.y) / @zoom
     cosine = math::cos(@rotation_radians)
@@ -377,8 +379,16 @@ rune Camera3D
 
 enchanting Camera3D
   view_matrix = -> Matrix4
-    forward = @target.subtracted(@position).normalized()
-    right = forward.cross(@up).normalized()
+    forward_raw = @target.subtracted(@position)
+    right_raw = forward_raw.cross(@up)
+    if forward_raw.length_squared() <= 0.000000000001 or right_raw.length_squared() <= 0.000000000001
+      return Matrix4()
+    if not math::is_finite(forward_raw.x) or not math::is_finite(forward_raw.y) or not math::is_finite(forward_raw.z)
+      return Matrix4()
+    if not math::is_finite(right_raw.x) or not math::is_finite(right_raw.y) or not math::is_finite(right_raw.z)
+      return Matrix4()
+    forward = forward_raw.normalized()
+    right = right_raw.normalized()
     true_up = right.cross(forward)
     row_zero = right.x
     column_zero_y = true_up.x
@@ -395,7 +405,11 @@ enchanting Camera3D
     Matrix4([row_zero, column_zero_y, negative_forward_x, 0.0, row_zero_y, column_zero_z, negative_forward_y, 0.0, row_zero_z, column_one_z, negative_forward_z, 0.0, translation_x, translation_y, translation_z, 1.0])
 
   projection_matrix = (aspect_ratio: double) -> Matrix4
-    if aspect_ratio <= 0.0
+    if not math::is_finite(aspect_ratio) or aspect_ratio <= 0.0
+      return Matrix4()
+    if not math::is_finite(@field_of_view_radians) or @field_of_view_radians <= 0.0 or @field_of_view_radians >= 3.141592653589793
+      return Matrix4()
+    if not math::is_finite(@near_plane) or not math::is_finite(@far_plane) or @near_plane <= 0.0 or @far_plane <= @near_plane
       return Matrix4()
     focal = 1.0 / math::tan(@field_of_view_radians / 2.0)
     depth_scale = (@far_plane + @near_plane) / (@near_plane - @far_plane)
@@ -431,7 +445,9 @@ matrix4_rotation_z = (angle_radians: double) -> Matrix4
   Matrix4([cosine, sine, 0.0, 0.0, -sine, cosine, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0])
 
 matrix4_perspective = (field_of_view_radians: double, aspect_ratio: double, near_plane: double, far_plane: double) -> Matrix4
-  if aspect_ratio <= 0.0 or near_plane <= 0.0 or far_plane <= near_plane
+  if not math::is_finite(field_of_view_radians) or field_of_view_radians <= 0.0 or field_of_view_radians >= 3.141592653589793
+    return Matrix4()
+  if not math::is_finite(aspect_ratio) or aspect_ratio <= 0.0 or not math::is_finite(near_plane) or near_plane <= 0.0 or not math::is_finite(far_plane) or far_plane <= near_plane
     return Matrix4()
   focal = 1.0 / math::tan(field_of_view_radians / 2.0)
   depth_scale = (far_plane + near_plane) / (near_plane - far_plane)
@@ -447,8 +463,12 @@ matrix4_orthographic = (left: double, right: double, bottom: double, top: double
   Matrix4([2.0 / width, 0.0, 0.0, 0.0, 0.0, 2.0 / height, 0.0, 0.0, 0.0, 0.0, -2.0 / depth, 0.0, -(right + left) / width, -(top + bottom) / height, -(far_plane + near_plane) / depth, 1.0])
 
 matrix4_look_at = (eye: Vector3, target: Vector3, up: Vector3) -> Matrix4
-  forward = target.subtracted(eye).normalized()
-  right = forward.cross(up).normalized()
+  forward_raw = target.subtracted(eye)
+  right_raw = forward_raw.cross(up)
+  if forward_raw.length_squared() <= 0.000000000001 or right_raw.length_squared() <= 0.000000000001
+    return Matrix4()
+  forward = forward_raw.normalized()
+  right = right_raw.normalized()
   true_up = right.cross(forward)
   Matrix4([right.x, true_up.x, -forward.x, 0.0, right.y, true_up.y, -forward.y, 0.0, right.z, true_up.z, -forward.z, 0.0, -right.dot(eye), -true_up.dot(eye), forward.dot(eye), 1.0])
 

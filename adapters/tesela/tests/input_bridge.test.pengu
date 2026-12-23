@@ -87,7 +87,25 @@ test_gamepad_navigation = -> void
   test::is_true(frame_input.key_events[0].key.is_left(), "d-pad left maps to left")
   test::is_true(frame_input.key_events[1].key.is_enter(), "gamepad A maps to enter")
 
+test_touch_pointer_edges = -> void
+  mut bridge = ui_bridge::TeselaInputBridge()
+  mut touch_snapshot = orquium::InputSnapshot()
+  touch_snapshot.add_touch(orquium::TouchContact(1, orquium::Vector2(30.0, 40.0), orquium::Vector2(), 1.0))
+  pressed_input: types::FrameInput = ui_bridge::translate_input( mut bridge, touch_snapshot, 0.016)
+  test::equal(pressed_input.pointer_position.x, 30.0, "touch supplies pointer x")
+  test::equal(pressed_input.pointer_position.y, 40.0, "touch supplies pointer y")
+  test::is_true(pressed_input.pointer_down, "touch is held as left pointer")
+  test::is_true(pressed_input.pointer_just_pressed, "first touch produces press edge")
+  held_input: types::FrameInput = ui_bridge::translate_input( mut bridge, touch_snapshot, 0.016)
+  test::is_true(held_input.pointer_down, "held touch remains down")
+  test::is_false(held_input.pointer_just_pressed, "held touch has no repeated press edge")
+  mut released_snapshot = orquium::InputSnapshot()
+  released_input: types::FrameInput = ui_bridge::translate_input( mut bridge, released_snapshot, 0.016)
+  test::is_false(released_input.pointer_down, "touch release removes held pointer")
+  test::is_true(released_input.pointer_just_released, "touch release produces release edge")
+
 main = -> void
+  test_touch_pointer_edges()
   test_pointer_wheel_and_text()
   test_keyboard_events_and_modifiers()
   test_focus_loss_and_double_click()

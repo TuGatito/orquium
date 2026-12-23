@@ -59,6 +59,7 @@ Realm: `orquium_raylib`.
 - clamp_audio_volume(value: double) -> double
 - clamp_audio_pitch(value: double) -> double
 - clamp_audio_pan(value: double) -> double
+- cancel_audio_fades_for_target(mut adapter_host: RaylibHost, target_kind: int, handle_code: int64_t, bus: int) -> void
 - refresh_voice_controls(adapter_host: ref<RaylibHost>, voice: AudioVoiceState) -> void
 - stop_voice_backend(adapter_host: ref<RaylibHost>, voice: AudioVoiceState) -> void
 - pause_voice_backend(adapter_host: ref<RaylibHost>, voice: AudioVoiceState, paused: bool) -> void
@@ -134,7 +135,7 @@ Realm: `orquium_raylib`.
 - configure_lit_shader(shader: ray::ShaderHandle, lights: vector<CollectedLight>, camera: orquium::Camera3D, light_count: int, ambient_strength: double) -> void
 - apply_material_properties(mut material_handle: ray::MaterialHandle, shader: ray::ShaderHandle, properties: orquium::MaterialProperties, camera: orquium::Camera3D, lights: vector<CollectedLight>, capabilities: orquium::Render3DCapabilities) -> void
 - draw_3d_submission(mut adapter_host: RaylibHost, frame_guard: ref<ray::FrameGuard>, submission: orquium::Render3DSubmission, record: CollectedMesh, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities, lights: vector<CollectedLight>, camera: orquium::Camera3D, shader: ray::ShaderHandle, mut diagnostics: orquium::FrameDiagnostics) -> void
-- complete_three_view(mut adapter_host: RaylibHost, window: ray::Window, frame_guard: ref<ray::FrameGuard>, mut submissions: vector<orquium::Render3DSubmission>, records: vector<CollectedMesh>, lights: vector<CollectedLight>, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities, camera: orquium::Camera3D, has_viewport: bool, mut diagnostics: orquium::FrameDiagnostics) -> void
+- complete_three_view(mut adapter_host: RaylibHost, window: ray::Window, frame_guard: ref<ray::FrameGuard>, mut submissions: vector<orquium::Render3DSubmission>, records: vector<CollectedMesh>, lights: vector<CollectedLight>, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities, camera: orquium::Camera3D, has_viewport: bool, mut diagnostics: orquium::FrameDiagnostics, restore_width: int = 0, restore_height: int = 0) -> void
 - render_frame_with_materials(mut adapter_host: RaylibHost, window: ray::Window, assets: orquium::AssetTable, draw_list: orquium::DrawList, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities, mut diagnostics: orquium::FrameDiagnostics) -> void
 - render_frame(mut adapter_host: RaylibHost, window: ray::Window, assets: orquium::AssetTable, draw_list: orquium::DrawList, mut diagnostics: orquium::FrameDiagnostics) -> void
 - process_host_requests(window: ray::Window, requests: vector<orquium::HostRequest>) -> bool
@@ -256,7 +257,7 @@ Realm: `orquium_tesela`.
 
 ### Runes
 
-- `rune TeselaInputBridge` — campos: `elapsed_seconds: double`, `last_click_time: double`, `last_click_x: double`, `last_click_y: double`, `double_click_window: double`, `double_click_radius: double`; constructor `TeselaInputBridge(double_click_window_seconds: double = 0.35, double_click_radius_pixels: double = 6.0)`
+- `rune TeselaInputBridge` — campos: `elapsed_seconds: double`, `last_click_time: double`, `last_click_x: double`, `last_click_y: double`, `double_click_window: double`, `double_click_radius: double`, `touch_active: bool`; constructor `TeselaInputBridge(double_click_window_seconds: double = 0.35, double_click_radius_pixels: double = 6.0)`
 
 ## `adapters/tesela/src/layer.pengu`
 

@@ -164,8 +164,9 @@ fixed_second = gate.fixed_step_input(1)
   input.
 - A pointer button pressed while over a claimed region is suppressed for
   gameplay until it is released, even if the pointer later moves outside the
-  UI. Its release edge is suppressed too. This prevents a drag that starts on
-  a UI panel from becoming a weapon click or an orphaned release in gameplay.
+  UI. Its release edge is suppressed too. The same suppression applies to
+  buttons held while a modal is active, so closing the modal while a button is
+  still down cannot leak held state or an orphaned release into gameplay.
   Suppressed buttons are cleared by focus loss, `reset_latches`, or once
   released.
 - Press/release edges are filtered separately from held state, so a claimed

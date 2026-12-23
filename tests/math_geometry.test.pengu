@@ -2,6 +2,7 @@
 -- transforms and cameras with known reference values.
 
 invoke "std/test"
+invoke "std/math"
 invoke "../src/lib" as orquium
 
 nearly_equal = (left: double, right: double) -> bool
@@ -116,7 +117,25 @@ test_cameras = -> void
   product = camera_3d.view_projection_matrix(1.6)
   test::is_true(nearly_equal(product.element(3, 2), projection.element(3, 2)), "view projection keeps perspective w")
 
+test_camera_validation = -> void
+  zero_zoom = orquium::Camera2D(orquium::Vector2(5.0, 6.0), orquium::Vector2(100.0, 100.0), 0.0, 0.0)
+  guarded = zero_zoom.screen_to_world(orquium::Vector2(50.0, 60.0))
+  test::equal(guarded.x, 5.0, "zero zoom screen_to_world returns target x")
+  test::equal(guarded.y, 6.0, "zero zoom screen_to_world returns target y")
+
+  invalid_near = orquium::Camera3D(orquium::Vector3(0.0, 0.0, 5.0), orquium::Vector3(), orquium::Vector3(0.0, 1.0, 0.0), 1.0, 0.0, 10.0)
+  test::equal(invalid_near.projection_matrix(1.0).element(0, 0), 1.0, "invalid near falls back to identity")
+  invalid_far = orquium::Camera3D(orquium::Vector3(0.0, 0.0, 5.0), orquium::Vector3(), orquium::Vector3(0.0, 1.0, 0.0), 1.0, 10.0, 10.0)
+  test::equal(invalid_far.projection_matrix(1.0).element(1, 1), 1.0, "equal near and far falls back to identity")
+  invalid_fov = orquium::Camera3D(orquium::Vector3(0.0, 0.0, 5.0), orquium::Vector3(), orquium::Vector3(0.0, 1.0, 0.0), 0.0, 0.1, 10.0)
+  test::equal(invalid_fov.projection_matrix(1.0).element(2, 2), 1.0, "zero field of view falls back to identity")
+  test::equal(orquium::matrix4_perspective(1.0, 1.0, 10.0, 10.0).element(0, 0), 1.0, "invalid perspective factory falls back to identity")
+
+  degenerate = orquium::Camera3D(orquium::Vector3(1.0, 2.0, 3.0), orquium::Vector3(1.0, 2.0, 3.0), orquium::Vector3(0.0, 1.0, 0.0))
+  test::equal(degenerate.view_matrix().element(0, 0), 1.0, "degenerate view falls back to identity")
+
 main = -> void
+  test_camera_validation()
   test_vector_operations()
   test_rectangle_and_color()
   test_matrices()

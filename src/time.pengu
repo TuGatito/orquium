@@ -63,7 +63,7 @@ rune FixedClock
     @fixed_step_interval = fixed_step_seconds
     @maximum_step_count = maximum_steps
     @maximum_frame_delta = maximum_frame_delta_seconds
-    if fixed_step_seconds <= 0.0 or maximum_steps < 1 or maximum_frame_delta_seconds <= 0.0
+    if not math::is_finite(fixed_step_seconds) or fixed_step_seconds <= 0.0 or maximum_steps < 1 or not math::is_finite(maximum_frame_delta_seconds) or maximum_frame_delta_seconds <= 0.0
       @fixed_step_interval = limits::default_fixed_step_seconds
       @maximum_step_count = limits::default_maximum_fixed_steps
       @maximum_frame_delta = limits::default_maximum_frame_delta_seconds
@@ -101,10 +101,11 @@ enchanting FixedClock
   time_scale = -> double
     @scale
 
-  -- Changes fixed-step configuration. Rejects non-positive steps, fewer than
-  -- one maximum step or non-positive frame delta. Pending steps are discarded.
+  -- Changes fixed-step configuration. Rejects non-finite or non-positive
+  -- steps, fewer than one maximum step or a non-finite/non-positive frame
+  -- delta. Pending steps are discarded.
   mut set_configuration = (fixed_step_seconds: double, maximum_steps: int, maximum_frame_delta_seconds: double) -> bool
-    if fixed_step_seconds <= 0.0 or maximum_steps < 1 or maximum_frame_delta_seconds <= 0.0
+    if not math::is_finite(fixed_step_seconds) or fixed_step_seconds <= 0.0 or maximum_steps < 1 or not math::is_finite(maximum_frame_delta_seconds) or maximum_frame_delta_seconds <= 0.0
       return false
     @fixed_step_interval = fixed_step_seconds
     @maximum_step_count = maximum_steps
@@ -123,9 +124,10 @@ enchanting FixedClock
   mut resume = -> void
     @paused = false
 
-  -- Sets a non-negative time multiplier. Returns false for negative values.
+  -- Sets a finite, non-negative time multiplier. Returns false for negative
+  -- or non-finite values.
   mut set_time_scale = (scale: double) -> bool
-    if scale < 0.0
+    if not math::is_finite(scale) or scale < 0.0
       return false
     @scale = scale
     true
@@ -155,26 +157,40 @@ enchanting FixedClock
       @current_alpha = 0.0
       return FrameTiming(0, @fixed_step_interval, 0.0, 0.0, 0.0, @paused)
     mut effective_delta: double = frame_delta_seconds
-    if effective_delta < 0.0
+    if not math::is_finite(effective_delta) or effective_delta < 0.0
       effective_delta = 0.0
     mut clamped_delta = effective_delta
     if clamped_delta > @maximum_frame_delta
       clamped_delta = @maximum_frame_delta
-    @accumulator_seconds = @accumulator_seconds + clamped_delta * @scale
-    available: int = math::floor(@accumulator_seconds / @fixed_step_interval).to_int().value()
+    mut scaled_delta: double = clamped_delta * @scale
+    if not math::is_finite(scaled_delta)
+      scaled_delta = 0.0
+    mut accumulated: double = @accumulator_seconds + scaled_delta
+    if not math::is_finite(accumulated)
+      accumulated = 0.0
+    @accumulator_seconds = accumulated
+    available_option = math::floor(@accumulator_seconds / @fixed_step_interval).to_int()
+    mut available: int = @maximum_step_count
+    if available_option.is_some()
+      available = available_option.value()
     mut planned: int = available
     if planned > @maximum_step_count
       planned = @maximum_step_count
     consumed_seconds = (planned as double) * @fixed_step_interval
     @accumulator_seconds = @accumulator_seconds - consumed_seconds
+    if @accumulator_seconds < 0.0 or not math::is_finite(@accumulator_seconds)
+      @accumulator_seconds = 0.0
     mut excess: double = 0.0
     if available > @maximum_step_count
       excess = @accumulator_seconds
       @accumulator_seconds = 0.0
-      @discarded_total_seconds = @discarded_total_seconds + excess
+      if math::is_finite(excess)
+        @discarded_total_seconds = @discarded_total_seconds + excess
+      else
+        excess = 0.0
     @remaining_frame_steps = planned
     @current_alpha = @accumulator_seconds / @fixed_step_interval
-    if @current_alpha < 0.0
+    if not math::is_finite(@current_alpha) or @current_alpha < 0.0
       @current_alpha = 0.0
     if @current_alpha >= 1.0
       @current_alpha = 0.0

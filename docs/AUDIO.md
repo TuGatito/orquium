@@ -108,8 +108,12 @@ music updates, sound/music looping, master and extra bus volumes, linear fades
 and a configurable voice limit (32 by default). Ready sound/music handles are
 validated against `AssetTable`; not-ready or stale handles increment
 `skipped_audio_command_count`. One raw raylib sound resource is used per loaded
-sound, so retriggering restarts the resource; new sound plays beyond the voice
-limit are skipped. Playing music replaces the previous active music voice.
+sound, so retriggering restarts the resource; finished non-looping voices are
+deactivated so they do not consume the voice limit, and new sound plays beyond
+the limit are skipped. Playing music replaces the previous active music voice.
+Fades target one sound/music voice or bus: a new fade or playback command replaces an
+existing fade for the same target, and master-bus fades start from the current
+stored master volume.
 Pitch is clamped to `[0.05, 4.0]`, pan to `[-1, 1]` and volume/fade targets to
 `[0, 1]`. F4 skipped spatial sounds and ignored listener commands.
 
@@ -123,7 +127,8 @@ position and distance bounds; effective volume is multiplied by
 `spatial_pan` relative to the listener forward/up vectors. Retriggering and
 voice limits follow the normal sound rules.
 
-`crossfade_music` validates the target music asset and stream, fades out active
+Releasing a sound or music handle clears its active adapter voices and
+associated fades. `crossfade_music` validates the target music asset and stream, fades out active
 music voices over `outgoing_fade_seconds` (or stops immediately when the fade
 is zero or the target is already active) and starts the new track with
 `incoming_fade_seconds`. Music remains one active streaming track at a time;

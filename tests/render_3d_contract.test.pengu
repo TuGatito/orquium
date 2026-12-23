@@ -2,6 +2,7 @@
 -- classification and deterministic ordering helpers.
 
 invoke "std/test"
+invoke "std/math"
 invoke "../src/lib" as orquium
 
 test_material_library_and_tiers = -> void
@@ -80,6 +81,22 @@ test_ordering = -> void
   viewport: orquium::Rectangle = view_command.viewport.value()
   test::equal(viewport.width, 100.0, "viewport width preserved")
 
+test_nan_depth_sorting_is_total = -> void
+  nan_depth = math::not_a_number()
+  mut assets = orquium::AssetTable()
+  mesh = assets.request_mesh("primitive:cube").value()
+  material = assets.request_material("material:basic").value()
+  mut library = orquium::MaterialLibrary()
+  library.set(material, orquium::MaterialProperties(orquium::material_tier_lit_basic))
+  first_nan = orquium::Render3DSubmission(mesh, material, orquium::Transform3D(), 0, nan_depth, false, 0, size_t::from(0), size_t::from(0), int64_t::from(0))
+  finite = orquium::Render3DSubmission(mesh, material, orquium::Transform3D(), 0, 2.0, false, 0, size_t::from(0), size_t::from(0), int64_t::from(1))
+  second_nan = orquium::Render3DSubmission(mesh, material, orquium::Transform3D(), 0, nan_depth, false, 0, size_t::from(0), size_t::from(0), int64_t::from(2))
+  mut submissions: vector<orquium::Render3DSubmission> = [first_nan, finite, second_nan]
+  orquium::sort_render_3d_submissions( mut submissions, library)
+  test::equal(submissions[0].sequence, int64_t::from(1), "finite depth sorts before NaN")
+  test::equal(submissions[1].sequence, int64_t::from(0), "first NaN tie keeps sequence")
+  test::equal(submissions[2].sequence, int64_t::from(2), "second NaN tie keeps sequence")
+
 test_3d_asset_lifecycle = -> void
   mut assets = orquium::AssetTable()
   mesh = assets.request_mesh("primitive:cube").value()
@@ -96,6 +113,7 @@ test_3d_asset_lifecycle = -> void
   test::equal(assets.pending_release_count(), 3, "deferred releases queued")
 
 main = -> void
+  test_nan_depth_sorting_is_total()
   test_material_library_and_tiers()
   test_capabilities()
   test_ordering()

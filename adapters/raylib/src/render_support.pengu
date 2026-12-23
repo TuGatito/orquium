@@ -128,6 +128,8 @@ material_is_supported = (properties: orquium::MaterialProperties, capabilities: 
 -- two-argument form treats every 3D command as unsupported.
 inspect_draw_list_with_capabilities = (draw_list: orquium::DrawList, assets: orquium::AssetTable, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities) -> DrawInspection
   mut inspection = DrawInspection()
+  mut view_three_open: bool = false
+  mut view_light_count: int = 0
   mut index: size_t = 0
   while index < draw_list.length()
     command_option = draw_list.command_at(index)
@@ -158,7 +160,12 @@ inspect_draw_list_with_capabilities = (draw_list: orquium::DrawList, assets: orq
           inspection.record_supported()
         else
           inspection.record_skipped_asset()
-      else if rectangle_option.is_some() or circle_option.is_some() or line_option.is_some() or view2d_option.is_some() or scissor_option.is_some() or clear_option.is_some() or blend_option.is_some() or command.is_end_view() or command.is_clear_scissor()
+      else if command.is_end_view()
+        if view_three_open
+          view_three_open = false
+          view_light_count = 0
+        inspection.record_supported()
+      else if rectangle_option.is_some() or circle_option.is_some() or line_option.is_some() or view2d_option.is_some() or scissor_option.is_some() or clear_option.is_some() or blend_option.is_some() or command.is_clear_scissor()
         inspection.record_supported()
       else if text_option.is_some()
         text_command: orquium::TextDrawCommand = text_option.value()
@@ -176,14 +183,23 @@ inspect_draw_list_with_capabilities = (draw_list: orquium::DrawList, assets: orq
         inspection.record_supported()
       else if view3d_option.is_some()
         view_command: orquium::View3DDrawCommand = view3d_option.value()
-        if view_command.viewport.is_some() and not capabilities.viewport_supported
+        if view_three_open
+          inspection.record_capability_rejected()
+        else if capabilities.supported_tier_mask <= 0
+          inspection.record_capability_rejected()
+        else if view_command.viewport.is_some() and not capabilities.viewport_supported
           inspection.record_capability_rejected()
         else
+          view_three_open = true
+          view_light_count = 0
           inspection.record_supported_3d()
       else if directional_option.is_some() or point_option.is_some() or spot_option.is_some()
-        if capabilities.maximum_lights <= 0
+        if not view_three_open
+          inspection.record_unsupported_3d()
+        else if not capabilities.light_count_supported(view_light_count + 1)
           inspection.record_capability_rejected()
         else
+          view_light_count = view_light_count + 1
           inspection.record_supported_3d()
       else if mesh_option.is_some()
         mesh_command: orquium::MeshDrawCommand = mesh_option.value()

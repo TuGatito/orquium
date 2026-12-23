@@ -24,6 +24,20 @@ clamp_audio_pitch = (value: double) -> double
 clamp_audio_pan = (value: double) -> double
   math::clamp(value, -1.0, 1.0)
 
+-- Cancels active fades for one target. target_kind 1 sound, 2 music, 3 bus.
+cancel_audio_fades_for_target = ( mut adapter_host: RaylibHost, target_kind: int, handle_code: int64_t, bus: int) -> void
+  mut index: size_t = size_t::from(0)
+  while index < #adapter_host.audio_fades
+    mut fade = adapter_host.audio_fades[index]
+    if fade.active and fade.target_kind == target_kind
+      mut matches: bool = fade.handle_code == handle_code
+      if target_kind == 3
+        matches = fade.bus == bus
+      if matches
+        fade.active = false
+        adapter_host.audio_fades[index] = fade
+    index = index + size_t::from(1)
+
 -- Applies stored voice fields to the raylib resource, multiplying by the
 -- voice's non-master bus volume. Bus 0 is handled by raylib master volume.
 refresh_voice_controls = (adapter_host: ref<RaylibHost>, voice: AudioVoiceState) -> void
@@ -145,8 +159,8 @@ advance_audio_host = ( mut adapter_host: RaylibHost, delta_seconds: double) -> v
       raylib_raw::UpdateMusicStream(music)
   mut voice_index: size_t = size_t::from(0)
   while voice_index < #adapter_host.audio_voices
-    voice = adapter_host.audio_voices[voice_index]
-    if voice.active and voice.kind_code == 1 and voice.loop and not voice.paused and not voice.stopping
+    mut voice = adapter_host.audio_voices[voice_index]
+    if voice.active and voice.kind_code == 1 and not voice.paused and not voice.stopping
       sound_option = adapter_host.sounds.get(voice.handle_code)
       if sound_option.is_some()
         sound = sound_option.value()
@@ -154,8 +168,12 @@ advance_audio_host = ( mut adapter_host: RaylibHost, delta_seconds: double) -> v
         unsafe
           is_playing = raylib_raw::IsSoundPlaying(sound)
         if not is_playing
-          unsafe
-            raylib_raw::PlaySound(sound)
+          if voice.loop
+            unsafe
+              raylib_raw::PlaySound(sound)
+          else
+            voice.active = false
+            adapter_host.audio_voices[voice_index] = voice
     voice_index = voice_index + size_t::from(1)
 
 add_audio_fade = ( mut adapter_host: RaylibHost, target_kind: int, handle_code: int64_t, bus: int, start_volume: double, target_volume: double, duration_seconds: double) -> void
@@ -168,6 +186,7 @@ add_audio_fade = ( mut adapter_host: RaylibHost, target_kind: int, handle_code: 
   fade.elapsed_seconds = 0.0
   fade.duration_seconds = duration_seconds
   fade.active = true
+  cancel_audio_fades_for_target( mut adapter_host, target_kind, handle_code, bus)
   adapter_host.audio_fades.push(fade)
 
 execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDevice, assets: orquium::AssetTable, audio_frame: orquium::AudioFrame, delta_seconds: double, mut diagnostics: orquium::FrameDiagnostics) -> void
@@ -218,6 +237,7 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
             if not can_play
               diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
             else
+              cancel_audio_fades_for_target( mut adapter_host, 1, sound_code, 0)
               mut new_voice = AudioVoiceState()
               new_voice.handle_code = sound_code
               new_voice.kind_code = 1
@@ -255,12 +275,14 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
             music.looping = music_command.loop
             adapter_host.music_streams.remove(music_code)
             adapter_host.music_streams.insert(music_code, music)
+            cancel_audio_fades_for_target( mut adapter_host, 2, music_code, 0)
             mut existing_voice_index: int = -1
             mut inactive_voice_index: int = -1
             mut voice_index: size_t = size_t::from(0)
             while voice_index < #adapter_host.audio_voices
               mut voice = adapter_host.audio_voices[voice_index]
               if voice.active and voice.kind_code == 2
+                cancel_audio_fades_for_target( mut adapter_host, 2, voice.handle_code, 0)
                 stop_voice_backend(ref(adapter_host), voice)
                 voice.active = false
                 adapter_host.audio_voices[voice_index] = voice
@@ -297,6 +319,7 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
       else if stop_sound_option.is_some()
         stop_command: orquium::SoundStopCommand = stop_sound_option.value()
         sound_code = stop_command.sound.code()
+        cancel_audio_fades_for_target( mut adapter_host, 1, sound_code, 0)
         if not assets.is_ready(sound_code)
           diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
         else
@@ -327,6 +350,7 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
         while voice_index < #adapter_host.audio_voices
           mut voice = adapter_host.audio_voices[voice_index]
           if voice.active and voice.kind_code == 2
+            cancel_audio_fades_for_target( mut adapter_host, 2, voice.handle_code, 0)
             if stop_command.fade_out_seconds > 0.0
               voice.stopping = true
               adapter_host.audio_voices[voice_index] = voice
@@ -350,12 +374,9 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
         bus_command: orquium::BusVolumeCommand = bus_option.value()
         target_volume = clamp_audio_volume(bus_command.volume)
         mut start_volume: double = 1.0
-        if bus_command.bus == 0
-          start_volume = 1.0
-        else
-          current_option = adapter_host.bus_volumes.get(bus_command.bus)
-          if current_option.is_some()
-            start_volume = current_option.value()
+        current_option = adapter_host.bus_volumes.get(bus_command.bus)
+        if current_option.is_some()
+          start_volume = current_option.value()
         if bus_command.fade_seconds > 0.0
           add_audio_fade( mut adapter_host, 3, int64_t::from(0), bus_command.bus, start_volume, target_volume, bus_command.fade_seconds)
         else
@@ -380,12 +401,14 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
             music.looping = crossfade_command.loop
             adapter_host.music_streams.remove(music_code)
             adapter_host.music_streams.insert(music_code, music)
+            cancel_audio_fades_for_target( mut adapter_host, 2, music_code, 0)
             mut inactive_voice_index: int = -1
             mut voice_index: size_t = size_t::from(0)
             while voice_index < #adapter_host.audio_voices
               mut voice = adapter_host.audio_voices[voice_index]
               if voice.active and voice.kind_code == 2
                 if voice.handle_code == music_code or crossfade_command.outgoing_fade_seconds <= 0.0
+                  cancel_audio_fades_for_target( mut adapter_host, 2, voice.handle_code, 0)
                   stop_voice_backend(ref(adapter_host), voice)
                   voice.active = false
                 else
@@ -452,6 +475,7 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
             if not can_play
               diagnostics.skipped_audio_command_count = diagnostics.skipped_audio_command_count + 1
             else
+              cancel_audio_fades_for_target( mut adapter_host, 1, sound_code, 0)
               mut new_voice = AudioVoiceState()
               new_voice.handle_code = sound_code
               new_voice.kind_code = 1

@@ -36,7 +36,8 @@ Each frame provides:
 - **maximum steps per frame** — the upper bound on simulation steps in one
   frame;
 - **maximum frame delta** — optional clamp applied before accumulating;
-- **time scale** — a non-negative multiplier (zero pauses accumulation).
+- **time scale** — a finite non-negative multiplier (zero pauses accumulation;
+  NaN and infinities are rejected or treated as zero deltas).
 
 The fixed clock keeps:
 

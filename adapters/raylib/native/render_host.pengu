@@ -98,8 +98,10 @@ lit_shader_fragment_source = -> string
 ensure_lit_shader = ( mut adapter_host: RaylibHost, window: ray::Window) -> bool
   existing = adapter_host.lighting_shaders.get(0)
   if existing.is_some()
-    return true
+    return existing.value().is_valid()
   shader = ray::shader_from_memory(window, lit_shader_vertex_source(), lit_shader_fragment_source())
+  if not shader.is_valid()
+    return false
   adapter_host.lighting_shaders.insert(0, shader)
   true
 
@@ -200,7 +202,7 @@ draw_3d_submission = ( mut adapter_host: RaylibHost, frame_guard: ref<ray::Frame
     unsafe
       rlgl_raw::rlEnableDepthMask()
 
-complete_three_view = ( mut adapter_host: RaylibHost, window: ray::Window, frame_guard: ref<ray::FrameGuard>, mut submissions: vector<orquium::Render3DSubmission>, records: vector<CollectedMesh>, lights: vector<CollectedLight>, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities, camera: orquium::Camera3D, has_viewport: bool, mut diagnostics: orquium::FrameDiagnostics) -> void
+complete_three_view = ( mut adapter_host: RaylibHost, window: ray::Window, frame_guard: ref<ray::FrameGuard>, mut submissions: vector<orquium::Render3DSubmission>, records: vector<CollectedMesh>, lights: vector<CollectedLight>, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities, camera: orquium::Camera3D, has_viewport: bool, mut diagnostics: orquium::FrameDiagnostics, restore_width: int = 0, restore_height: int = 0) -> void
   orquium::sort_render_3d_submissions( mut submissions, materials)
   shader_option = adapter_host.lighting_shaders.get(0)
   if shader_option.is_some()
@@ -222,8 +224,13 @@ complete_three_view = ( mut adapter_host: RaylibHost, window: ray::Window, frame
   unsafe
     raylib_raw::EndMode3D()
   if has_viewport
+    mut restore_w: int = window.width()
+    mut restore_h: int = window.height()
+    if restore_width > 0 and restore_height > 0
+      restore_w = restore_width
+      restore_h = restore_height
     unsafe
-      rlgl_raw::rlViewport(0, 0, window.width(), window.height())
+      rlgl_raw::rlViewport(0, 0, restore_w, restore_h)
 
 -- Executes a neutral DrawList inside one window frame with explicit 3D
 -- material and capability data. Unsupported or malformed commands are skipped
@@ -233,6 +240,8 @@ render_frame_with_materials = ( mut adapter_host: RaylibHost, window: ray::Windo
   mut view_is_open: bool = false
   mut scissor_is_open: bool = false
   mut target_is_open: bool = false
+  mut target_width: int = 0
+  mut target_height: int = 0
   mut blend_is_open: bool = false
   mut view_three_open: bool = false
   mut three_has_viewport: bool = false
@@ -251,7 +260,7 @@ render_frame_with_materials = ( mut adapter_host: RaylibHost, window: ray::Windo
       view_three_option = command.as_view_3d()
       if view_three_open
         if command.is_end_view()
-          complete_three_view( mut adapter_host, window, ref(frame_guard), mut submissions, mesh_records, lights, materials, capabilities, three_camera, three_has_viewport, mut diagnostics)
+          complete_three_view( mut adapter_host, window, ref(frame_guard), mut submissions, mesh_records, lights, materials, capabilities, three_camera, three_has_viewport, mut diagnostics, target_width, target_height)
           view_three_open = false
           three_has_viewport = false
           submissions.clear()
@@ -469,12 +478,16 @@ render_frame_with_materials = ( mut adapter_host: RaylibHost, window: ray::Windo
                   native_target: raylib_raw::RenderTexture = native_target_option.value()
                   unsafe
                     raylib_raw::BeginTextureMode(native_target)
+                    target_width = native_target.texture.width
+                    target_height = native_target.texture.height
                   target_is_open = true
             else if command.is_end_render_target()
               if target_is_open
                 unsafe
                   raylib_raw::EndTextureMode()
                 target_is_open = false
+                target_width = 0
+                target_height = 0
               else
                 diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
             else
@@ -542,7 +555,7 @@ render_frame_with_materials = ( mut adapter_host: RaylibHost, window: ray::Windo
                   diagnostics.skipped_draw_command_count = diagnostics.skipped_draw_command_count + 1
     command_index = command_index + size_t::from(1)
   if view_three_open
-    complete_three_view( mut adapter_host, window, ref(frame_guard), mut submissions, mesh_records, lights, materials, capabilities, three_camera, three_has_viewport, mut diagnostics)
+    complete_three_view( mut adapter_host, window, ref(frame_guard), mut submissions, mesh_records, lights, materials, capabilities, three_camera, three_has_viewport, mut diagnostics, target_width, target_height)
   if blend_is_open
     unsafe
       raylib_raw::EndBlendMode()

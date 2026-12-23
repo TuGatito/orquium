@@ -67,6 +67,16 @@ test_draw_list_inspection = -> void
   test::equal(inspection.malformed_commands, 0, "no malformed commands")
   mut default_inspection = adapter::inspect_draw_list(draw_list, assets)
   test::equal(default_inspection.malformed_commands, 0, "default inspection remains well formed")
+  test::equal(default_inspection.supported_3d_commands, 0, "default inspection rejects all 3D commands")
+
+  mut light_list = orquium::DrawList()
+  light_list.push_view_3d(orquium::Camera3D())
+  light_list.push_directional_light(orquium::Vector3(0.0, -1.0, 0.0), orquium::Color(), 1.0)
+  light_list.push_point_light(orquium::Vector3(), orquium::Color(), 1.0, 10.0)
+  light_capabilities = orquium::Render3DCapabilities(1, 0, 3, false, false, false, false, false)
+  light_inspection = adapter::inspect_draw_list_with_capabilities(light_list, assets, materials, light_capabilities)
+  test::equal(light_inspection.supported_3d_commands, 2, "view and first light are supported within capability limit")
+  test::equal(light_inspection.capability_rejected_commands, 1, "second light exceeds light capability")
 
 main = -> void
   test_color_conversion()

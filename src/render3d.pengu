@@ -243,7 +243,12 @@ render_3d_submission_comes_before = (first: Render3DSubmission, second: Render3D
     return first_pass.is_opaque()
   if first.layer != second.layer
     return first.layer < second.layer
-  if first.depth != second.depth
+  first_nan = first.depth != first.depth
+  second_nan = second.depth != second.depth
+  if first_nan or second_nan
+    if first_nan != second_nan
+      return not first_nan
+  else if first.depth != second.depth
     if first_pass.is_transparent()
       return first.depth > second.depth
     return first.depth < second.depth

@@ -19,6 +19,7 @@ rune TeselaInputBridge
   private last_click_y: double
   private double_click_window: double
   private double_click_radius: double
+  private touch_active: bool
 
   constructor(double_click_window_seconds: double = 0.35, double_click_radius_pixels: double = 6.0)
     @elapsed_seconds = 0.0
@@ -27,6 +28,7 @@ rune TeselaInputBridge
     @last_click_y = -10000.0
     @double_click_window = double_click_window_seconds.max(0.05)
     @double_click_radius = double_click_radius_pixels.max(1.0)
+    @touch_active = false
 
 -- Clears retained click timing. Call on screen transitions or focus loss.
 reset_input_bridge = ( mut bridge: TeselaInputBridge) -> void
@@ -34,6 +36,7 @@ reset_input_bridge = ( mut bridge: TeselaInputBridge) -> void
   bridge.last_click_time = -10.0
   bridge.last_click_x = -10000.0
   bridge.last_click_y = -10000.0
+  bridge.touch_active = false
 
 -- Translates one neutral input snapshot into Tesela FrameInput. Frame delta is
 -- used only for double-click timing and must come from the host timing value.
@@ -50,16 +53,29 @@ translate_input = ( mut bridge: TeselaInputBridge, snapshot: orquium::InputSnaps
   pointer_position = snapshot.pointer_position()
   mut pointer_x = pointer_position.x
   mut pointer_y = pointer_position.y
-  if snapshot.touch_count() > 0 and not snapshot.is_pointer_button_down(orquium::pointer_button_left)
+  touch_present = snapshot.touch_count() > 0
+  mouse_left_down = snapshot.is_pointer_button_down(orquium::pointer_button_left)
+  mouse_left_pressed = snapshot.was_pointer_button_pressed(orquium::pointer_button_left)
+  mouse_left_released = snapshot.was_pointer_button_released(orquium::pointer_button_left)
+  touch_pointer = touch_present and not mouse_left_down and not mouse_left_pressed
+  if touch_pointer
     touch_option = snapshot.touch_at(size_t::from(0))
     if touch_option.is_some()
       contact: orquium::TouchContact = touch_option.value()
       pointer_x = contact.position.x
       pointer_y = contact.position.y
-
-  left_down = snapshot.is_pointer_button_down(orquium::pointer_button_left)
-  left_pressed = snapshot.was_pointer_button_pressed(orquium::pointer_button_left)
-  left_released = snapshot.was_pointer_button_released(orquium::pointer_button_left)
+  mut left_down = mouse_left_down
+  mut left_pressed = mouse_left_pressed
+  mut left_released = mouse_left_released
+  if touch_pointer
+    left_down = true
+    left_pressed = not bridge.touch_active
+    left_released = false
+  else if not touch_present and bridge.touch_active and not mouse_left_down and not mouse_left_pressed and not mouse_left_released
+    left_down = false
+    left_pressed = false
+    left_released = true
+  bridge.touch_active = touch_pointer
   right_down = snapshot.is_pointer_button_down(orquium::pointer_button_right)
   right_pressed = snapshot.was_pointer_button_pressed(orquium::pointer_button_right)
   right_released = snapshot.was_pointer_button_released(orquium::pointer_button_right)

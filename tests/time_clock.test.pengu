@@ -2,6 +2,7 @@
 -- pause, time scale, discard accounting and reset.
 
 invoke "std/test"
+invoke "std/math"
 invoke "../src/lib" as orquium
 
 nearly_equal = (left: double, right: double) -> bool
@@ -103,7 +104,25 @@ test_pause_time_scale_and_reset = -> void
   test::is_false(clock.is_paused(), "reset clears pause")
   test::is_true(nearly_equal(clock.fixed_step_seconds(), 0.05), "reset keeps configuration")
 
+test_non_finite_values_are_rejected = -> void
+  nan_value = math::not_a_number()
+  inf_value = math::infinite()
+  mut default_clock = orquium::FixedClock(nan_value, 4, 1.0)
+  test::is_true(default_clock.fixed_step_seconds() > 0.0, "NaN fixed step falls back to default")
+  mut clock = orquium::FixedClock(0.1, 4, 1.0)
+  test::is_false(clock.set_configuration(nan_value, 4, 1.0), "NaN fixed step rejected")
+  test::is_false(clock.set_configuration(0.1, 4, inf_value), "infinite frame delta rejected")
+  test::is_false(clock.set_time_scale(nan_value), "NaN scale rejected")
+  test::is_false(clock.set_time_scale(inf_value), "infinite scale rejected")
+  nan_timing = clock.begin_frame(nan_value)
+  test::equal(nan_timing.step_count, 0, "NaN frame delta plans no steps")
+  test::is_true(math::is_finite(nan_timing.frame_delta_seconds), "NaN frame delta sanitized")
+  inf_timing = clock.begin_frame(inf_value)
+  test::equal(inf_timing.step_count, 0, "infinite frame delta plans no steps")
+  test::is_true(math::is_finite(inf_timing.interpolation_alpha), "alpha remains finite")
+
 main = -> void
+  test_non_finite_values_are_rejected()
   test_single_and_multiple_steps()
   test_accumulation_across_frames()
   test_maximum_step_budget_discards_excess()

@@ -198,7 +198,10 @@ unsupported mesh/material/shader requests fail as values with error strings.
 Completions are applied to the next frame's table stage. `apply_asset_releases`
 frees backend resources after presentation and calls
 `AssetTable.acknowledge_release`, counting stale releases in
-`FrameDiagnostics.stale_asset_event_count`. Failed handles retry after release
-through a new generation; old completions remain stale. Font loading size and
+`FrameDiagnostics.stale_asset_event_count`. Only releases accepted by the
+asset table free backend resources; stale release events are counted and
+ignored. Releasing sound or music also clears matching active voices and fades
+in the adapter. Failed handles retry after release through a new generation;
+old completions remain stale. Font loading size and
 render-target dimensions come from `RaylibHost` configuration. See
 `adapters/raylib/docs/ASSETS.md`.

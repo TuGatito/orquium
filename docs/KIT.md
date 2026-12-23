@@ -69,8 +69,9 @@ new entity; `remove_interpolated_transform` removes both.
 
 `Tween2D` interpolates `start_position -> end_position` with an easing code,
 duration, optional looping and yoyo. `update_tweens` carries remaining time
-across segments; `tween_value` returns the eased value; `restart_tween` resets
-it. Public easing codes are `easing_linear`, `easing_in_quad`,
+across segments with modular phase arithmetic (bounded work even for large
+deltas and non-finite deltas ignored); `tween_value` returns the eased value;
+`restart_tween` resets it. Public easing codes are `easing_linear`, `easing_in_quad`,
 `easing_out_quad`, `easing_in_out_quad`, `easing_smoothstep`, plus
 `default_tween_duration_seconds` and `default_camera_smoothing`.
 

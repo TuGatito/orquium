@@ -72,10 +72,10 @@ extract_ui_claims = (context: tesela::InterfaceContext, policy: TeselaCapturePol
     node = context.node_at(node_index)
     rectangle = node.final_rect()
     clip = node.clip_rect
-    if node.is_overlay
+    visible_interactive = node.is_visible() and rectangle.width > 0.0 and rectangle.height > 0.0
+    if visible_interactive and node.is_overlay
       if node.options.blocks_pointer or node.overlay_placement.scrim_color.is_some()
         modal_detected = true
-    visible_interactive = node.is_visible() and rectangle.width > 0.0 and rectangle.height > 0.0
     interactive = node.options.clickable or node.options.focusable or node.options.blocks_pointer
     visibly_backed = node.style.background_color.is_some() or(node.style.border_color.is_some() and node.style.border_width > 0.0)
     if visible_interactive and(interactive or visibly_backed)

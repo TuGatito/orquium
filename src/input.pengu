@@ -854,51 +854,51 @@ enchanting InputGate
     gated.set_focus(raw_snapshot.is_focused())
     gated.set_pointer_position(raw_snapshot.pointer_position())
     blocked = modal_override or claims.is_modal()
+    blocked_keyboard = claims.keyboard_claimed()
+    pointer_claimed = not blocked and claims.pointer_claimed(raw_snapshot.pointer_position())
+    mut raw_down_index: size_t = 0
+    while raw_down_index < raw_snapshot.pointer_button_down_count()
+      button_option = raw_snapshot.pointer_button_down_at(raw_down_index)
+      if button_option.is_some()
+        button: PointerButton = button_option.value()
+        if blocked or pointer_claimed
+          if not @suppressed_pointer_buttons.contains(button.code())
+            @suppressed_pointer_buttons.push(button.code())
+        else if not @suppressed_pointer_buttons.contains(button.code())
+          gated.set_pointer_button_down(button, true)
+      raw_down_index = raw_down_index + size_t::from(1)
+    mut pressed_index: size_t = 0
+    while pressed_index < raw_snapshot.pointer_button_pressed_count()
+      button_option = raw_snapshot.pointer_button_pressed_at(pressed_index)
+      if button_option.is_some()
+        button: PointerButton = button_option.value()
+        if not blocked and not pointer_claimed and not @suppressed_pointer_buttons.contains(button.code())
+          gated.add_pointer_button_pressed_edge(button)
+      pressed_index = pressed_index + size_t::from(1)
+    mut released_index: size_t = 0
+    while released_index < raw_snapshot.pointer_button_released_count()
+      button_option = raw_snapshot.pointer_button_released_at(released_index)
+      if button_option.is_some()
+        button: PointerButton = button_option.value()
+        if @suppressed_pointer_buttons.contains(button.code())
+          mut remove_index: size_t = 0
+          while remove_index < #@suppressed_pointer_buttons
+            if @suppressed_pointer_buttons[remove_index] == button.code()
+              @suppressed_pointer_buttons.remove_at(remove_index)
+              break
+            remove_index = remove_index + size_t::from(1)
+        else if not blocked and not pointer_claimed
+          gated.add_pointer_button_released_edge(button)
+      released_index = released_index + size_t::from(1)
+    mut kept_suppressed: vector<int> = []
+    mut suppressed_index: size_t = 0
+    while suppressed_index < #@suppressed_pointer_buttons
+      suppressed_code = @suppressed_pointer_buttons[suppressed_index]
+      if raw_snapshot.is_pointer_button_down(PointerButton(suppressed_code))
+        kept_suppressed.push(suppressed_code)
+      suppressed_index = suppressed_index + size_t::from(1)
+    @suppressed_pointer_buttons = kept_suppressed
     if not blocked
-      blocked_keyboard = claims.keyboard_claimed()
-      pointer_claimed = claims.pointer_claimed(raw_snapshot.pointer_position())
-      mut raw_down_index: size_t = 0
-      while raw_down_index < raw_snapshot.pointer_button_down_count()
-        button_option = raw_snapshot.pointer_button_down_at(raw_down_index)
-        if button_option.is_some()
-          button: PointerButton = button_option.value()
-          if pointer_claimed
-            if not @suppressed_pointer_buttons.contains(button.code())
-              @suppressed_pointer_buttons.push(button.code())
-          else if not @suppressed_pointer_buttons.contains(button.code())
-            gated.set_pointer_button_down(button, true)
-        raw_down_index = raw_down_index + size_t::from(1)
-      mut pressed_index: size_t = 0
-      while pressed_index < raw_snapshot.pointer_button_pressed_count()
-        button_option = raw_snapshot.pointer_button_pressed_at(pressed_index)
-        if button_option.is_some()
-          button: PointerButton = button_option.value()
-          if not pointer_claimed and not @suppressed_pointer_buttons.contains(button.code())
-            gated.add_pointer_button_pressed_edge(button)
-        pressed_index = pressed_index + size_t::from(1)
-      mut released_index: size_t = 0
-      while released_index < raw_snapshot.pointer_button_released_count()
-        button_option = raw_snapshot.pointer_button_released_at(released_index)
-        if button_option.is_some()
-          button: PointerButton = button_option.value()
-          if @suppressed_pointer_buttons.contains(button.code())
-            mut remove_index: size_t = 0
-            while remove_index < #@suppressed_pointer_buttons
-              if @suppressed_pointer_buttons[remove_index] == button.code()
-                @suppressed_pointer_buttons.remove_at(remove_index)
-                break
-              remove_index = remove_index + size_t::from(1)
-          else if not pointer_claimed
-            gated.add_pointer_button_released_edge(button)
-        released_index = released_index + size_t::from(1)
-      mut kept_suppressed: vector<int> = []
-      mut suppressed_index: size_t = 0
-      while suppressed_index < #@suppressed_pointer_buttons
-        suppressed_code = @suppressed_pointer_buttons[suppressed_index]
-        if raw_snapshot.is_pointer_button_down(PointerButton(suppressed_code))
-          kept_suppressed.push(suppressed_code)
-        suppressed_index = suppressed_index + size_t::from(1)
-      @suppressed_pointer_buttons = kept_suppressed
       if not pointer_claimed
         gated.set_pointer_delta(raw_snapshot.pointer_delta())
         gated.set_wheel_delta(raw_snapshot.wheel_delta())

@@ -159,7 +159,18 @@ test_focus_loss_releases_captures = -> void
   test::is_false(captures_after.text_claimed(), "cleared focus releases text capture")
   test::is_false(captures_after.has_focus(), "focused control cleared")
 
+test_invisible_modal_does_not_block = -> void
+  mut context = tesela::InterfaceContext(types::TextMeasurer())
+  context.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput())
+  placement = types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::Center, "", types::OverlaySide::Bottom, 0.0, 0.0, color::Color(0.0, 0.0, 0.0, 0.5))
+  context.open_overlay(types::LayoutStyle().with_size(types::fixed_size(0.0), types::fixed_size(0.0)), "hidden_modal", placement, types::NodeOptions("hidden_modal", false, false, true))
+  context.close_overlay()
+  context.finish_frame()
+  claims = ui_bridge::extract_ui_claims(context, ui_bridge::TeselaCapturePolicy( false), false)
+  test::is_false(claims.is_modal(), "invisible blocking overlay does not set modal")
+
 main = -> void
+  test_invisible_modal_does_not_block()
   test_pointer_regions_and_capture_policy()
   test_modal_blocks_world_and_keeps_raw_ui_input()
   test_text_field_consumes_characters()

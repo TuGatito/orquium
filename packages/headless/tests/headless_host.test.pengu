@@ -111,7 +111,40 @@ test_recording_and_run_comparison = -> void
   test::equal(recorder.frame_count(), size_t::from(2), "recorder stores frames")
   test::is_true(headless::make_snapshot(second_output).draw_digest != int64_t::from(0), "draw digest bounded and nonzero")
 
+test_snapshot_covers_full_draw_contract = -> void
+  mut first_output = orquium::FrameOutput()
+  mut second_output = orquium::FrameOutput()
+  first_output.draw_commands.push_circle(orquium::Vector2(1.0, 2.0), 3.0, orquium::Color(), false, 1.0)
+  second_output.draw_commands.push_circle(orquium::Vector2(1.0, 2.0), 3.0, orquium::Color(), false, 2.0)
+  first_snapshot = headless::make_snapshot(first_output)
+  second_snapshot = headless::make_snapshot(second_output)
+  test::is_true(first_snapshot.draw_digest != second_snapshot.draw_digest, "circle outline thickness contributes to digest")
+
+  mut registry = orquium::EntityRegistry(4)
+  first_entity = registry.create().value()
+  second_entity = registry.create().value()
+  mut tagged_a = orquium::FrameOutput()
+  mut tagged_b = orquium::FrameOutput()
+  tagged_a.draw_commands.push_rectangle(orquium::Rectangle(), orquium::Color(), true, 0.0, 1.0, 0, 0.0, first_entity)
+  tagged_b.draw_commands.push_rectangle(orquium::Rectangle(), orquium::Color(), true, 0.0, 1.0, 0, 0.0, second_entity)
+  test::is_true(headless::make_snapshot(tagged_a).draw_digest != headless::make_snapshot(tagged_b).draw_digest, "sort entity metadata contributes to digest")
+
+test_length_mismatch_keeps_first_earlier_mismatch = -> void
+  mut assets = orquium::AssetTable()
+  first_frame = build_reference_output( mut assets, 1.0)
+  different_frame = build_reference_output( mut assets, 2.0)
+  mut left = headless::HeadlessHost()
+  mut right = headless::HeadlessHost()
+  left.record_frame(different_frame)
+  left.record_frame(first_frame)
+  right.record_frame(first_frame)
+  comparison = headless::compare_hosts(left, right)
+  test::is_false(comparison.matches, "earlier frame difference and length difference fail")
+  test::equal(comparison.first_mismatch_index, int64_t::from(0), "earlier mismatch index is not overwritten by length check")
+
 main = -> void
+  test_length_mismatch_keeps_first_earlier_mismatch()
+  test_snapshot_covers_full_draw_contract()
   test_scripted_input_and_fixed_steps()
   test_asset_event_script()
   test_recording_and_run_comparison()

@@ -138,7 +138,10 @@ Limits:
   `[0, 1]`. Spatial voices use attenuation multiplied into volume and overwrite
   pan with the helper's listener-relative pan.
 - Looping sounds replay when raylib reports they are no longer playing;
-  looping music is stored in the raylib `Music` value's looping flag.
+  finished one-shot voices are deactivated so they release their voice slot.
+  A new fade or playback command replaces stale fades for the same target, and
+  releasing a sound/music handle clears matching voices and fades.
+- Looping music is stored in the raylib `Music` value's looping flag.
 - Audio commands referencing not-ready, failed, releasing, released or stale
   handles are skipped with `skipped_audio_command_count`.
 

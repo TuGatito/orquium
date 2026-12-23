@@ -225,6 +225,20 @@ release_asset_resource = ( mut adapter_host: RaylibHost, release: orquium::Asset
     removed_sound = adapter_host.sounds.remove(code)
     if removed_sound.is_none()
       return false
+    mut voice_index: size_t = 0
+    while voice_index < #adapter_host.audio_voices
+      mut voice = adapter_host.audio_voices[voice_index]
+      if voice.kind_code == 1 and voice.handle_code == code
+        voice.active = false
+        adapter_host.audio_voices[voice_index] = voice
+      voice_index = voice_index + size_t::from(1)
+    mut fade_index: size_t = 0
+    while fade_index < #adapter_host.audio_fades
+      mut fade = adapter_host.audio_fades[fade_index]
+      if fade.target_kind == 1 and fade.handle_code == code
+        fade.active = false
+        adapter_host.audio_fades[fade_index] = fade
+      fade_index = fade_index + size_t::from(1)
     sound: raylib_raw::Sound = removed_sound.value()
     unsafe
       if raylib_raw::IsSoundValid(sound)
@@ -234,6 +248,20 @@ release_asset_resource = ( mut adapter_host: RaylibHost, release: orquium::Asset
     removed_music = adapter_host.music_streams.remove(code)
     if removed_music.is_none()
       return false
+    mut voice_index: size_t = 0
+    while voice_index < #adapter_host.audio_voices
+      mut voice = adapter_host.audio_voices[voice_index]
+      if voice.kind_code == 2 and voice.handle_code == code
+        voice.active = false
+        adapter_host.audio_voices[voice_index] = voice
+      voice_index = voice_index + size_t::from(1)
+    mut fade_index: size_t = 0
+    while fade_index < #adapter_host.audio_fades
+      mut fade = adapter_host.audio_fades[fade_index]
+      if fade.target_kind == 2 and fade.handle_code == code
+        fade.active = false
+        adapter_host.audio_fades[fade_index] = fade
+      fade_index = fade_index + size_t::from(1)
     music: raylib_raw::Music = removed_music.value()
     unsafe
       if raylib_raw::IsMusicValid(music)
@@ -264,12 +292,11 @@ apply_asset_releases = ( mut adapter_host: RaylibHost, mut assets: orquium::Asse
   mut index: size_t = 0
   while index < #releases
     release = releases[index]
-    mut acknowledged: bool = assets.acknowledge_release(release.handle_code)
+    acknowledged = assets.acknowledge_release(release.handle_code)
     if acknowledged
-      release_asset_resource( mut adapter_host, release)
+      _ = release_asset_resource( mut adapter_host, release)
     else
       diagnostics.stale_asset_event_count = diagnostics.stale_asset_event_count + 1
-      release_asset_resource( mut adapter_host, release)
     index = index + size_t::from(1)
 
 -- Returns the host default font, caching it under handle code 0. The default

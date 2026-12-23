@@ -76,6 +76,7 @@ test_audio_command_payloads = -> void
 
 test_spatial_contract = -> void
   test::equal(orquium::spatial_attenuation(0.5, 1.0, 10.0), 1.0, "inside minimum distance full volume")
+  test::equal(orquium::spatial_attenuation(0.0, 10.0, 5.0), 0.0, "invalid min greater than max is silent")
   test::equal(orquium::spatial_attenuation(10.0, 1.0, 10.0), 0.0, "at maximum distance silent")
   test::is_true(math::abs(orquium::spatial_attenuation(5.5, 1.0, 10.0) - 0.5) < 0.0001, "linear attenuation midpoint")
   test::equal(orquium::spatial_pan(orquium::Vector3(10.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0)), 1.0, "source on right pans right")

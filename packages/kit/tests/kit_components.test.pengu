@@ -1,6 +1,7 @@
 -- Kit component and system unit tests.
 
 invoke "std/test"
+invoke "std/math"
 invoke "orquium/src/lib" as orquium
 invoke "../src/lib" as kit
 
@@ -90,6 +91,14 @@ test_interpolation_and_tween = -> void
   test::equal(sampled.rotation_radians, 0.5, "interpolated rotation")
   test::equal(sampled.scale.x, 2.0, "interpolated scale")
 
+  teleported = orquium::Transform2D(orquium::Vector2(20.0, 0.0), 0.0, orquium::Vector2(1.0, 1.0))
+  transforms.insert(entity, teleported)
+  kit::capture_previous_transforms( mut interpolations, transforms)
+  transforms.insert(entity, orquium::Transform2D(orquium::Vector2(30.0, 0.0), 0.0, orquium::Vector2(1.0, 1.0)))
+  kit::update_interpolation_current( mut interpolations, transforms)
+  teleport_sample = kit::sampled_transform_for_entity(interpolations, transforms, entity, 0.5).value()
+  test::equal(teleport_sample.position.x, 25.0, "capture uses actual current transform after external change")
+
   mut tweens = orquium::Pool<kit::Tween2D>(1)
   tween_entity = registry.create().value()
   tween = kit::Tween2D(orquium::Vector2(0.0, 0.0), orquium::Vector2(10.0, 0.0), 1.0, kit::easing_linear, false, false)
@@ -113,6 +122,19 @@ test_interpolation_and_tween = -> void
   yoyo_done: kit::Tween2D = tweens.get(tween_entity).value()
   test::is_true(yoyo_done.completed, "yoyo completes after return")
   test::equal(kit::tween_value(yoyo_done).x, 0.0, "yoyo ends at start")
+
+  looped = kit::Tween2D(orquium::Vector2(0.0, 0.0), orquium::Vector2(10.0, 0.0), 0.1, kit::easing_linear, true, false)
+  tweens.insert(tween_entity, looped)
+  updated_looped = kit::update_tweens( mut tweens, 1000000000.0)
+  test::equal(updated_looped, size_t::from(1), "large delta updates looping tween once")
+  large_delta: kit::Tween2D = tweens.get(tween_entity).value()
+  test::is_true(math::is_finite(large_delta.elapsed_seconds), "looping tween elapsed stays finite")
+  test::is_true(large_delta.elapsed_seconds >= 0.0 and large_delta.elapsed_seconds < 0.1, "large delta wraps elapsed into duration")
+  before = large_delta.elapsed_seconds
+  ignored = kit::update_tweens( mut tweens, math::infinite())
+  after: kit::Tween2D = tweens.get(tween_entity).value()
+  test::equal(ignored, size_t::from(0), "infinite delta is ignored")
+  test::equal(after.elapsed_seconds, before, "infinite delta leaves tween unchanged")
 
 test_camera_follow_bounds_and_shake = -> void
   mut camera = kit::FollowCamera2D(640.0, 360.0, 1.0, 10.0)

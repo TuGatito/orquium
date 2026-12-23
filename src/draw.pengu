@@ -420,7 +420,12 @@ enchanting DrawEntry
   private comes_before = (other: DrawEntry) -> bool
     if @layer != other.layer
       return @layer < other.layer
-    if @depth != other.depth
+    first_nan = @depth != @depth
+    second_nan = other.depth != other.depth
+    if first_nan or second_nan
+      if first_nan != second_nan
+        return not first_nan
+    else if @depth != other.depth
       return @depth < other.depth
     if @has_sort_entity != other.has_sort_entity
       return @has_sort_entity

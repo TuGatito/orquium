@@ -131,6 +131,7 @@ hash_draw_command = (current_digest: int64_t, command: orquium::DrawCommand, lay
     result = hashing::mix_double(result, circle_command.radius)
     result = hash_color(result, circle_command.color)
     result = hashing::mix_boolean(result, circle_command.filled)
+    result = hashing::mix_double(result, circle_command.outline_thickness)
     return result
   line_option = command.as_line()
   if line_option.is_some()
@@ -269,6 +270,10 @@ hash_draw_list = (draw_list: orquium::DrawList) -> int64_t
       depth = draw_list.depth_at(index).value_or(0.0)
       sequence = draw_list.sequence_at(index).value_or(int64_t::from(0))
       result = hash_draw_command(result, command, layer, depth, sequence)
+      result = hashing::mix_boolean(result, draw_list.has_sort_entity_at(index).value_or( false))
+      result = hashing::mix_integer(result, int64_t::from(draw_list.sort_entity_world_at(index).value_or(0)))
+      result = hashing::mix_size(result, draw_list.sort_entity_slot_at(index).value_or(size_t::from(0)))
+      result = hashing::mix_size(result, draw_list.sort_entity_generation_at(index).value_or(size_t::from(0)))
     index = index + size_t::from(1)
   result
 
@@ -450,12 +455,15 @@ compare_recorded_outputs = (first_frames: vector<orquium::FrameOutput>, second_f
         comparison.first_mismatch_index = int64_t::from(int::try_from(int64_t::from(index)).value_or(0))
     index = index + size_t::from(1)
   if #first_frames != #second_frames
-    comparison.has_mismatch = true
-    comparison.matches = false
-    if not(#first_frames < #second_frames)
-      comparison.first_mismatch_index = int64_t::from(int::try_from(int64_t::from(#second_frames)).value_or(0))
+    if not comparison.has_mismatch
+      comparison.has_mismatch = true
+      comparison.matches = false
+      if not(#first_frames < #second_frames)
+        comparison.first_mismatch_index = int64_t::from(int::try_from(int64_t::from(#second_frames)).value_or(0))
+      else
+        comparison.first_mismatch_index = int64_t::from(int::try_from(int64_t::from(#first_frames)).value_or(0))
     else
-      comparison.first_mismatch_index = int64_t::from(int::try_from(int64_t::from(#first_frames)).value_or(0))
+      comparison.matches = false
   comparison.left_digest = combined_digest
   mut second_digest = int64_t::from(0)
   index = size_t::from(0)

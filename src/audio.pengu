@@ -259,10 +259,12 @@ enchanting AudioFrame
 -- the source direction onto the listener's right vector (forward cross up),
 -- clamped to -1..1. Hosts may approximate but must preserve these endpoints.
 spatial_attenuation = (distance: double, minimum_distance: double, maximum_distance: double) -> double
+  if not math::is_finite(minimum_distance) or not math::is_finite(maximum_distance) or maximum_distance <= minimum_distance
+    return 0.0
+  if not math::is_finite(distance)
+    return 0.0
   if distance <= minimum_distance
     return 1.0
-  if maximum_distance <= minimum_distance
-    return 0.0
   if distance >= maximum_distance
     return 0.0
   remaining = (maximum_distance - distance) / (maximum_distance - minimum_distance)

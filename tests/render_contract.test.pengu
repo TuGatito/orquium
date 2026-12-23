@@ -3,6 +3,7 @@
 -- per-frame clearing.
 
 invoke "std/test"
+invoke "std/math"
 invoke "../src/lib" as orquium
 
 test_command_accessors = -> void
@@ -120,7 +121,19 @@ test_blend_modes_and_construction = -> void
   test::equal(orquium::BlendMode().code(), 0, "default blend mode invalid")
   test::equal(orquium::DrawList().length(), size_t::from(0), "new draw list empty")
 
+test_nan_depth_order_is_total = -> void
+  nan_depth = math::not_a_number()
+  mut list = orquium::DrawList()
+  list.push_rectangle(orquium::Rectangle(), orquium::Color(0.0, 0.0, 1.0, 1.0), true, 0.0, 0.0, 0, nan_depth)
+  list.push_rectangle(orquium::Rectangle(), orquium::Color(1.0, 0.0, 0.0, 1.0), true, 0.0, 0.0, 0, 1.0)
+  list.push_rectangle(orquium::Rectangle(), orquium::Color(0.0, 1.0, 0.0, 1.0), true, 0.0, 0.0, 0, nan_depth)
+  list.sort_commands()
+  test::equal(list.command_at(size_t::from(0)).value().as_rectangle().value().color.red, 1.0, "finite depth sorts before NaN")
+  test::equal(list.command_at(size_t::from(1)).value().as_rectangle().value().color.blue, 1.0, "first NaN keeps sequence")
+  test::equal(list.command_at(size_t::from(2)).value().as_rectangle().value().color.green, 1.0, "second NaN keeps sequence")
+
 main = -> void
   test_command_accessors()
+  test_nan_depth_order_is_total()
   test_explicit_order_and_stable_ties()
   test_blend_modes_and_construction()

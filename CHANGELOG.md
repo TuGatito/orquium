@@ -7,6 +7,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Core input gating now keeps pointer buttons held during modal blocking suppressed until release, preventing a modal click from becoming gameplay held state or an orphaned release.
+- Core timing and math reject non-finite configuration/deltas/scales and guard degenerate cameras, projections and look-at matrices. NaN depths have a total deterministic sort order, spatial attenuation handles invalid ranges, and integer RNG ranges use rejection sampling without losing wide spans.
+- `orquium-headless` snapshots now hash circle outlines and draw sort-identity metadata, and record comparisons preserve the first earlier mismatch instead of overwriting it with a length difference.
+- `orquium-kit` tween updates use modular phase arithmetic (no unbounded loop on huge deltas; non-finite deltas are ignored) and interpolation capture uses the actual current transform.
+- `orquium-tesela` synthesizes touch pointer press/release edges and ignores clipped/invisible modal overlays when extracting claims.
+- `orquium-raylib` deactivates finished one-shot sound voices, replaces stale fades for reused targets, starts master-bus fades from the current volume, clears voices/fades when releasing audio assets, validates compiled 3D shaders, restores render-target viewports after 3D views, aligns preflight 3D capability checks with the renderer, and ignores stale release events when freeing backend resources.
+
 ### Changed
 
 - Replaced the scattered README-style examples and adapter sample packages with one flat `examples/` Pengu package: `hello_world.pengu`, `ui_counter.pengu`, `platformer_2d.pengu` and `first_person_3d.pengu`. Each imports only Orquium plus the in-repository raylib/Tesela adapters and requires no external assets.

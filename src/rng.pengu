@@ -61,15 +61,33 @@ enchanting Rng
       return minimum
     minimum + @next_unit() * (maximum - minimum)
 
-  -- Returns a uniform integer in [minimum, maximum] inclusive.
+  -- Returns a uniform integer in [minimum, maximum] inclusive using rejection
+  -- sampling, including spans wider than the generator modulus.
   mut next_range_int = (minimum: int, maximum: int) -> int
     if maximum <= minimum
       return minimum
     span: int64_t = int64_t::from(maximum) - int64_t::from(minimum) + int64_t::from(1)
-    @next_raw()
-    offset_value = @state_value % span
-    converted = int::try_from(offset_value)
-    minimum + converted.value_or(0)
+    single_total: int64_t = limits::rng_modulus - int64_t::from(1)
+    mut offset_value: int64_t = int64_t::from(0)
+    if span <= single_total
+      mut limit: int64_t = (single_total / span) * span
+      offset_value = @next_raw() - int64_t::from(1)
+      while offset_value >= limit
+        offset_value = @next_raw() - int64_t::from(1)
+      offset_value = offset_value % span
+    else
+      total_wide: int64_t = single_total * single_total
+      mut limit_wide: int64_t = (total_wide / span) * span
+      mut draw_a: int64_t = @next_raw() - int64_t::from(1)
+      mut draw_b: int64_t = @next_raw() - int64_t::from(1)
+      mut wide_value: int64_t = draw_a * single_total + draw_b
+      while wide_value >= limit_wide
+        draw_a = @next_raw() - int64_t::from(1)
+        draw_b = @next_raw() - int64_t::from(1)
+        wide_value = draw_a * single_total + draw_b
+      offset_value = wide_value % span
+    result_value: int64_t = int64_t::from(minimum) + offset_value
+    int::try_from(result_value).value_or(minimum)
 
   -- Returns true with the supplied probability in [0, 1].
   mut chance = (probability: double) -> bool
