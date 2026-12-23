@@ -82,7 +82,8 @@ materials, capabilities, diagnostics)`:
 - `view_3d` camera block terminated by `push_end_view` (always close the block
   before appending 2D/UI commands);
 - optional viewport via `rlViewport` with view/projection override and
-  restoration afterward;
+  restoration to the active render target or window afterward; without an
+  explicit viewport the aspect ratio uses the active render target dimensions;
 - directional, point and spot lights (up to four per view) using an embedded
   GLSL 330 basic-lit shader;
 - unlit and basic-lit material tiers from `MaterialLibrary`, albedo/opacity,
@@ -99,7 +100,10 @@ materials, capabilities, diagnostics)`:
 capabilities so existing 2D examples continue skipping 3D commands with
 diagnostics. `inspect_draw_list_with_capabilities` is the pure preflight that
 counts supported draw/3D commands, skipped assets, capability rejections,
-unsupported 3D commands and malformed entries.
+unsupported 3D commands and malformed entries. It mirrors execution state:
+nested 2D/3D views, unmatched end-view markers, 2D commands inside 3D blocks
+and meshes/lights outside a view are classified as malformed or unsupported,
+and `push_clear_depth` is never counted as supported execution.
 
 Known limitations: no custom shader execution (shader profile keys are data
 descriptors), no shadows, no material albedo textures, no depth-clear marker
@@ -130,8 +134,10 @@ Supported commands:
 Limits:
 
 - One active sound voice per loaded sound resource; retriggering restarts the
-  resource. When the voice limit is reached, a new sound command is skipped
-  with a diagnostic.
+  resource. Finished one-shot voices release their slot. When the voice limit
+  is reached, a new sound command is skipped with a diagnostic.
+- Music fade-in stores the new voice at zero volume before publishing it, and
+  retriggering/release cancels stale fades for the reused or released target.
 - At most one active streaming music track is maintained; crossfade fades out
   the previous track and starts the requested one.
 - Sound pitch is clamped to `[0.05, 4.0]`; pan to `[-1, 1]`; volume to

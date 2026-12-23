@@ -8,6 +8,7 @@
 realm orquium_tesela
 
 invoke "std/double"
+invoke "std/math"
 invoke "orquium/src/lib" as orquium
 invoke "tesela/src/types" as types
 
@@ -46,9 +47,12 @@ translate_input = ( mut bridge: TeselaInputBridge, snapshot: orquium::InputSnaps
     return types::FrameInput()
 
   mut effective_delta = frame_delta_seconds
-  if effective_delta < 0.0
+  if not math::is_finite(effective_delta) or effective_delta < 0.0
     effective_delta = 0.0
-  bridge.elapsed_seconds = bridge.elapsed_seconds + effective_delta
+  mut updated_elapsed = bridge.elapsed_seconds + effective_delta
+  if not math::is_finite(updated_elapsed)
+    updated_elapsed = 0.0
+  bridge.elapsed_seconds = updated_elapsed
 
   pointer_position = snapshot.pointer_position()
   mut pointer_x = pointer_position.x

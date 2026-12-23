@@ -271,14 +271,25 @@ spatial_attenuation = (distance: double, minimum_distance: double, maximum_dista
   math::clamp(remaining, 0.0, 1.0)
 
 spatial_pan = (source_position: Vector3, listener_position: Vector3, listener_forward: Vector3, listener_up: Vector3) -> double
+  if not math::is_finite(source_position.x) or not math::is_finite(source_position.y) or not math::is_finite(source_position.z)
+    return 0.0
+  if not math::is_finite(listener_position.x) or not math::is_finite(listener_position.y) or not math::is_finite(listener_position.z)
+    return 0.0
+  if not math::is_finite(listener_forward.x) or not math::is_finite(listener_forward.y) or not math::is_finite(listener_forward.z)
+    return 0.0
+  if not math::is_finite(listener_up.x) or not math::is_finite(listener_up.y) or not math::is_finite(listener_up.z)
+    return 0.0
   right = listener_forward.cross(listener_up)
   right_length = right.length()
-  if right_length <= 0.000001
+  if not math::is_finite(right_length) or right_length <= 0.000001
     return 0.0
   offset = source_position.subtracted(listener_position)
   offset_length = offset.length()
-  if offset_length <= 0.000001
+  if not math::is_finite(offset_length) or offset_length <= 0.000001
     return 0.0
   normalized_right = right.scaled(1.0 / right_length)
   normalized_offset = offset.scaled(1.0 / offset_length)
-  math::clamp(normalized_offset.dot(normalized_right), -1.0, 1.0)
+  pan_value = normalized_offset.dot(normalized_right)
+  if not math::is_finite(pan_value)
+    return 0.0
+  math::clamp(pan_value, -1.0, 1.0)

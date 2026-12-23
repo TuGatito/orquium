@@ -136,6 +136,22 @@ test_interpolation_and_tween = -> void
   test::equal(ignored, size_t::from(0), "infinite delta is ignored")
   test::equal(after.elapsed_seconds, before, "infinite delta leaves tween unchanged")
 
+  extreme_yoyo = kit::Tween2D(orquium::Vector2(0.0, 0.0), orquium::Vector2(10.0, 0.0), 1.0e308, kit::easing_linear, false, true)
+  tweens.insert(tween_entity, extreme_yoyo)
+  extreme_updated = kit::update_tweens( mut tweens, 1.0e308)
+  test::equal(extreme_updated, size_t::from(1), "extreme yoyo updates once")
+  extreme_done: kit::Tween2D = tweens.get(tween_entity).value()
+  test::is_true(extreme_done.completed, "non-looping extreme yoyo completes")
+  test::is_false(extreme_done.playing, "completed extreme yoyo stops")
+  test::is_true(math::is_finite(extreme_done.elapsed_seconds), "extreme yoyo elapsed is finite")
+
+  extreme_loop_yoyo = kit::Tween2D(orquium::Vector2(0.0, 0.0), orquium::Vector2(10.0, 0.0), 1.0e308, kit::easing_linear, true, true)
+  tweens.insert(tween_entity, extreme_loop_yoyo)
+  kit::update_tweens( mut tweens, 1.0e308)
+  extreme_looped: kit::Tween2D = tweens.get(tween_entity).value()
+  test::is_true(extreme_looped.playing, "extreme looping yoyo keeps playing")
+  test::is_true(math::is_finite(extreme_looped.elapsed_seconds), "extreme looping yoyo elapsed is finite")
+
 test_camera_follow_bounds_and_shake = -> void
   mut camera = kit::FollowCamera2D(640.0, 360.0, 1.0, 10.0)
   kit::update_follow_camera( mut camera, orquium::Vector2(100.0, 0.0), 0.05)

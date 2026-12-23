@@ -121,6 +121,15 @@ test_non_finite_values_are_rejected = -> void
   test::equal(inf_timing.step_count, 0, "infinite frame delta plans no steps")
   test::is_true(math::is_finite(inf_timing.interpolation_alpha), "alpha remains finite")
 
+  mut huge_scale_clock = orquium::FixedClock(0.1, 4, 1.0)
+  test::is_true(huge_scale_clock.set_time_scale(1.0e308), "huge finite scale accepted")
+  huge_timing = huge_scale_clock.begin_frame(0.1)
+  test::equal(huge_timing.step_count, 4, "huge scale plans maximum steps")
+  test::is_true(math::is_finite(huge_timing.discarded_seconds), "discarded seconds stays finite")
+  test::is_true(huge_timing.discarded_seconds > 0.0, "huge scale excess is discarded")
+  test::is_true(math::is_finite(huge_timing.interpolation_alpha), "huge scale alpha remains finite")
+  test::is_false(math::is_nan(huge_scale_clock.discarded_seconds()), "accumulated discarded seconds is not NaN")
+
 main = -> void
   test_non_finite_values_are_rejected()
   test_single_and_multiple_steps()

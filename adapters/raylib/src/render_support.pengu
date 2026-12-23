@@ -129,6 +129,7 @@ material_is_supported = (properties: orquium::MaterialProperties, capabilities: 
 inspect_draw_list_with_capabilities = (draw_list: orquium::DrawList, assets: orquium::AssetTable, materials: orquium::MaterialLibrary, capabilities: orquium::Render3DCapabilities) -> DrawInspection
   mut inspection = DrawInspection()
   mut view_three_open: bool = false
+  mut view_two_open: bool = false
   mut view_light_count: int = 0
   mut index: size_t = 0
   while index < draw_list.length()
@@ -154,18 +155,77 @@ inspect_draw_list_with_capabilities = (draw_list: orquium::DrawList, assets: orq
       point_option = command.as_point_light()
       spot_option = command.as_spot_light()
 
-      if sprite_option.is_some()
+      if command.is_clear_depth()
+        if capabilities.depth_clear_supported
+          inspection.record_unsupported_3d()
+        else
+          inspection.record_capability_rejected()
+      else if view_three_open
+        if command.is_end_view()
+          view_three_open = false
+          view_light_count = 0
+          inspection.record_supported()
+        else if directional_option.is_some() or point_option.is_some() or spot_option.is_some()
+          if not capabilities.light_count_supported(view_light_count + 1)
+            inspection.record_capability_rejected()
+          else
+            view_light_count = view_light_count + 1
+            inspection.record_supported_3d()
+        else if mesh_option.is_some()
+          mesh_command: orquium::MeshDrawCommand = mesh_option.value()
+          if not assets.is_ready(mesh_command.mesh.code()) or not assets.is_ready(mesh_command.material.code())
+            inspection.record_skipped_asset()
+          else
+            properties = orquium::submission_properties(orquium::Render3DSubmission(mesh_command.mesh, mesh_command.material), materials)
+            if material_is_supported(properties, capabilities)
+              inspection.record_supported_3d()
+            else
+              inspection.record_capability_rejected()
+        else if instanced_option.is_some()
+          instanced_command: orquium::InstancedMeshDrawCommand = instanced_option.value()
+          if not assets.is_ready(instanced_command.mesh.code()) or not assets.is_ready(instanced_command.material.code())
+            inspection.record_skipped_asset()
+          else if not capabilities.instance_count_supported(int::try_from(#instanced_command.transforms).value_or(0)) or #instanced_command.transforms == 0
+            inspection.record_capability_rejected()
+          else
+            properties = orquium::submission_properties(orquium::Render3DSubmission(instanced_command.mesh, instanced_command.material), materials)
+            if material_is_supported(properties, capabilities)
+              inspection.record_supported_3d()
+            else
+              inspection.record_capability_rejected()
+        else
+          inspection.record_malformed()
+      else if command.is_end_view()
+        if view_two_open
+          view_two_open = false
+          inspection.record_supported()
+        else
+          inspection.record_malformed()
+      else if view3d_option.is_some()
+        view_command: orquium::View3DDrawCommand = view3d_option.value()
+        if capabilities.supported_tier_mask <= 0
+          inspection.record_capability_rejected()
+        else if view_command.viewport.is_some() and not capabilities.viewport_supported
+          inspection.record_capability_rejected()
+        else
+          view_three_open = true
+          view_light_count = 0
+          inspection.record_supported_3d()
+      else if mesh_option.is_some() or instanced_option.is_some() or directional_option.is_some() or point_option.is_some() or spot_option.is_some()
+        inspection.record_unsupported_3d()
+      else if view2d_option.is_some()
+        if view_two_open
+          inspection.record_malformed()
+        else
+          view_two_open = true
+          inspection.record_supported()
+      else if sprite_option.is_some()
         sprite: orquium::SpriteDrawCommand = sprite_option.value()
         if assets.is_ready(sprite.texture.code())
           inspection.record_supported()
         else
           inspection.record_skipped_asset()
-      else if command.is_end_view()
-        if view_three_open
-          view_three_open = false
-          view_light_count = 0
-        inspection.record_supported()
-      else if rectangle_option.is_some() or circle_option.is_some() or line_option.is_some() or view2d_option.is_some() or scissor_option.is_some() or clear_option.is_some() or blend_option.is_some() or command.is_clear_scissor()
+      else if rectangle_option.is_some() or circle_option.is_some() or line_option.is_some() or scissor_option.is_some() or clear_option.is_some() or blend_option.is_some() or command.is_clear_scissor()
         inspection.record_supported()
       else if text_option.is_some()
         text_command: orquium::TextDrawCommand = text_option.value()
@@ -181,53 +241,6 @@ inspect_draw_list_with_capabilities = (draw_list: orquium::DrawList, assets: orq
           inspection.record_skipped_asset()
       else if command.is_end_render_target()
         inspection.record_supported()
-      else if view3d_option.is_some()
-        view_command: orquium::View3DDrawCommand = view3d_option.value()
-        if view_three_open
-          inspection.record_capability_rejected()
-        else if capabilities.supported_tier_mask <= 0
-          inspection.record_capability_rejected()
-        else if view_command.viewport.is_some() and not capabilities.viewport_supported
-          inspection.record_capability_rejected()
-        else
-          view_three_open = true
-          view_light_count = 0
-          inspection.record_supported_3d()
-      else if directional_option.is_some() or point_option.is_some() or spot_option.is_some()
-        if not view_three_open
-          inspection.record_unsupported_3d()
-        else if not capabilities.light_count_supported(view_light_count + 1)
-          inspection.record_capability_rejected()
-        else
-          view_light_count = view_light_count + 1
-          inspection.record_supported_3d()
-      else if mesh_option.is_some()
-        mesh_command: orquium::MeshDrawCommand = mesh_option.value()
-        if not assets.is_ready(mesh_command.mesh.code()) or not assets.is_ready(mesh_command.material.code())
-          inspection.record_skipped_asset()
-        else
-          properties = orquium::submission_properties(orquium::Render3DSubmission(mesh_command.mesh, mesh_command.material), materials)
-          if material_is_supported(properties, capabilities)
-            inspection.record_supported_3d()
-          else
-            inspection.record_capability_rejected()
-      else if instanced_option.is_some()
-        instanced_command: orquium::InstancedMeshDrawCommand = instanced_option.value()
-        if not assets.is_ready(instanced_command.mesh.code()) or not assets.is_ready(instanced_command.material.code())
-          inspection.record_skipped_asset()
-        else if not capabilities.instance_count_supported(int::try_from(#instanced_command.transforms).value_or(0)) or #instanced_command.transforms == 0
-          inspection.record_capability_rejected()
-        else
-          properties = orquium::submission_properties(orquium::Render3DSubmission(instanced_command.mesh, instanced_command.material), materials)
-          if material_is_supported(properties, capabilities)
-            inspection.record_supported_3d()
-          else
-            inspection.record_capability_rejected()
-      else if command.is_clear_depth()
-        if capabilities.depth_clear_supported
-          inspection.record_supported_3d()
-        else
-          inspection.record_capability_rejected()
       else
         inspection.record_malformed()
     index = index + 1

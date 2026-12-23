@@ -75,16 +75,42 @@ update_tweens = ( mut tweens: orquium::Pool<Tween2D>, delta_seconds: double) -> 
             tweens.insert(entity, tween)
             updated_count = updated_count + size_t::from(1)
           else if tween.yoyo
-            mut phase: double = tween.elapsed_seconds
+            mut base_elapsed = tween.elapsed_seconds
+            if not math::is_finite(base_elapsed) or base_elapsed < 0.0
+              base_elapsed = 0.0
+            if base_elapsed >= tween.duration_seconds
+              base_elapsed = 0.0
+            mut base_phase: double = base_elapsed
             if tween.reversed
-              phase = tween.duration_seconds + tween.elapsed_seconds
-            phase = phase + delta_seconds
+              base_phase = tween.duration_seconds + base_elapsed
             cycle: double = tween.duration_seconds * 2.0
-            if tween.looping
-              phase = math::fmod(phase, cycle)
-            else if phase >= cycle
-              phase = cycle
-            if phase >= cycle
+            mut phase: double = base_phase
+            mut finish_immediately: bool = false
+            if math::is_finite(cycle) and cycle > 0.0
+              mut wrapped_delta = delta_seconds
+              if tween.looping
+                wrapped_delta = math::fmod(delta_seconds, cycle)
+              phase = base_phase + wrapped_delta
+              if not math::is_finite(phase)
+                phase = math::fmod(base_phase, cycle) + math::fmod(wrapped_delta, cycle)
+                if not math::is_finite(phase)
+                  phase = base_phase
+              if phase > cycle or( not tween.looping and phase >= cycle)
+                phase = cycle
+            else if tween.looping
+              phase = 0.0
+            else
+              finish_immediately = true
+            if tween.looping and math::is_finite(cycle) and cycle > 0.0
+              if not math::is_finite(phase) or phase < 0.0
+                phase = 0.0
+              if phase >= cycle
+                phase = math::fmod(phase, cycle)
+                if not math::is_finite(phase)
+                  phase = 0.0
+              if phase < 0.0
+                phase = 0.0
+            if not tween.looping and(phase >= cycle or finish_immediately)
               tween.reversed = false
               tween.elapsed_seconds = 0.0
               tween.completed = true
@@ -95,19 +121,37 @@ update_tweens = ( mut tweens: orquium::Pool<Tween2D>, delta_seconds: double) -> 
                 tween.elapsed_seconds = phase - tween.duration_seconds
               else
                 tween.elapsed_seconds = phase
+              if not math::is_finite(tween.elapsed_seconds) or tween.elapsed_seconds < 0.0
+                tween.elapsed_seconds = 0.0
+              if tween.elapsed_seconds > tween.duration_seconds
+                tween.elapsed_seconds = tween.duration_seconds
             tweens.insert(entity, tween)
             updated_count = updated_count + size_t::from(1)
           else
-            mut elapsed: double = tween.elapsed_seconds + delta_seconds
+            mut elapsed: double = tween.elapsed_seconds
+            if not math::is_finite(elapsed) or elapsed < 0.0
+              elapsed = 0.0
+            if elapsed > tween.duration_seconds
+              elapsed = tween.duration_seconds
             if tween.looping
-              elapsed = math::fmod(elapsed, tween.duration_seconds)
+              mut wrapped_delta = math::fmod(delta_seconds, tween.duration_seconds)
+              mut combined = elapsed + wrapped_delta
+              if not math::is_finite(combined)
+                combined = math::fmod(elapsed, tween.duration_seconds) + wrapped_delta
+              if not math::is_finite(combined)
+                combined = elapsed
+              elapsed = math::fmod(combined, tween.duration_seconds)
+              if not math::is_finite(elapsed) or elapsed < 0.0
+                elapsed = 0.0
               tween.elapsed_seconds = elapsed
-            else if elapsed >= tween.duration_seconds
-              tween.elapsed_seconds = tween.duration_seconds
-              tween.completed = true
-              tween.playing = false
             else
-              tween.elapsed_seconds = elapsed
+              mut combined = elapsed + delta_seconds
+              if not math::is_finite(combined) or combined >= tween.duration_seconds
+                tween.elapsed_seconds = tween.duration_seconds
+                tween.completed = true
+                tween.playing = false
+              else
+                tween.elapsed_seconds = combined
             tweens.insert(entity, tween)
             updated_count = updated_count + size_t::from(1)
     dense_index = dense_index + size_t::from(1)

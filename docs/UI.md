@@ -47,7 +47,8 @@ No Tesela type enters `orquium`; no backend type enters `orquium-tesela`.
 - pointer position, left/right held and edge flags, touch-first-pointer
   fallback (the first touch also synthesizes left press/release edges when the
   mouse is not active), wheel delta scaled to scroll points and double-click
-  detection from retained frame deltas;
+  detection from retained frame deltas (non-finite/negative deltas are treated
+  as zero);
 - keyboard press edges for Tab, Enter, Space, Escape, arrows, Home/End,
   PageUp/PageDown, Backspace and Delete with Shift/Ctrl modifiers;
 - text from `InputSnapshot.text_input()`;
@@ -66,8 +67,8 @@ No Tesela type enters `orquium`; no backend type enters `orquium-tesela`.
 - a focused control identifier is reported; focused text controls registered
   by ID or prefix set text and keyboard capture; other focus, modals or
   `capture_keyboard_always` set keyboard capture;
-- overlays with a scrim or blocking option set modal claims (and the
-  application modal flag is OR-ed in);
+- visible overlays with a scrim or blocking option set modal claims (and the
+  application modal flag is OR-ed in); clipped/invisible overlays do not;
 - cursor request defaults to visible/unlocked; Tesela's detailed cursor kind is
   carried in `UiFrameResult.cursor_kind_code`.
 

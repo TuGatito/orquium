@@ -407,6 +407,9 @@ render_frame_with_materials = ( mut adapter_host: RaylibHost, window: ray::Windo
             window_height = window.height()
             view_width = window_width as double
             view_height = window_height as double
+            if not three_has_viewport and target_is_open and target_width > 0 and target_height > 0
+              view_width = target_width as double
+              view_height = target_height as double
             if three_has_viewport
               view_width = three_viewport.width
               view_height = three_viewport.height

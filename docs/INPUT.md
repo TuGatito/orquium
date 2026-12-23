@@ -169,6 +169,10 @@ fixed_second = gate.fixed_step_input(1)
   still down cannot leak held state or an orphaned release into gameplay.
   Suppressed buttons are cleared by focus loss, `reset_latches`, or once
   released.
+- The same suppression applies to keys, gamepad buttons and non-zero gamepad
+  axes held across a modal or keyboard-capture boundary. They remain hidden
+  from gameplay until released, and their suppressed release edges do not
+  leak; a fresh press after release is delivered normally.
 - Press/release edges are filtered separately from held state, so a claimed
   click cannot appear as a gameplay held button or edge.
 

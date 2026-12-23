@@ -29,7 +29,17 @@ mix_size = (current_digest: int64_t, value: size_t) -> int64_t
 
 -- Mixes one double value with fixed-point precision into a running digest.
 mix_double = (current_digest: int64_t, value: double) -> int64_t
+  if not math::is_finite(value)
+    if math::is_nan(value)
+      return mix_integer(current_digest, int64_t::from(1000000001))
+    if value > 0.0
+      return mix_integer(current_digest, int64_t::from(1000000002))
+    return mix_integer(current_digest, int64_t::from(1000000003))
   scaled = math::clamp(value * double_hash_scale, -double_hash_limit, double_hash_limit)
+  if not math::is_finite(scaled)
+    if value > 0.0
+      return mix_integer(current_digest, int64_t::from(1000000002))
+    return mix_integer(current_digest, int64_t::from(1000000003))
   converted = scaled.to_int().value_or(0)
   mix_integer(current_digest, int64_t::from(converted))
 

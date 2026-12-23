@@ -42,8 +42,9 @@ Neutral spatial helpers compute a portable default response:
 at or below the minimum, 0 at or above the maximum and linear interpolation
 between; `spatial_pan(source_position, listener_position, listener_forward,
 listener_up)` projects the source onto the listener's right vector
-(`forward.cross(up)`), clamps to `[-1, 1]` and returns 0 for degenerate
-vectors. Adapters may apply these helpers directly or document a different
+(`forward.cross(up)`), clamps to `[-1, 1]` and returns 0 for degenerate or
+non-finite vectors. Non-finite or inverted distance bounds also return 0 from
+attenuation. Adapters may apply these helpers directly or document a different
 equivalent spatial response; the raylib adapter uses them for effective volume
 and stereo pan.
 

@@ -1,6 +1,7 @@
 -- Headless host, asset scripting, frame recording and run comparison tests.
 
 invoke "std/test"
+invoke "std/math"
 invoke "orquium/src/lib" as orquium
 invoke "../src/lib" as headless
 
@@ -142,9 +143,31 @@ test_length_mismatch_keeps_first_earlier_mismatch = -> void
   test::is_false(comparison.matches, "earlier frame difference and length difference fail")
   test::equal(comparison.first_mismatch_index, int64_t::from(0), "earlier mismatch index is not overwritten by length check")
 
+test_snapshot_distinguishes_non_finite_doubles = -> void
+  nan_value = math::not_a_number()
+  inf_value = math::infinite()
+  mut zero_output = orquium::FrameOutput()
+  mut nan_output = orquium::FrameOutput()
+  mut positive_inf_output = orquium::FrameOutput()
+  mut negative_inf_output = orquium::FrameOutput()
+  zero_output.draw_commands.push_circle(orquium::Vector2(0.0, 0.0), 1.0, orquium::Color(), true, 0.0)
+  nan_output.draw_commands.push_circle(orquium::Vector2(nan_value, 0.0), 1.0, orquium::Color(), true, 0.0)
+  positive_inf_output.draw_commands.push_circle(orquium::Vector2(inf_value, 0.0), 1.0, orquium::Color(), true, 0.0)
+  negative_inf_output.draw_commands.push_circle(orquium::Vector2(-inf_value, 0.0), 1.0, orquium::Color(), true, 0.0)
+  zero_digest = headless::make_snapshot(zero_output).draw_digest
+  nan_digest = headless::make_snapshot(nan_output).draw_digest
+  positive_inf_digest = headless::make_snapshot(positive_inf_output).draw_digest
+  negative_inf_digest = headless::make_snapshot(negative_inf_output).draw_digest
+  test::is_true(nan_digest != zero_digest, "NaN does not collide with zero in digest")
+  test::is_true(positive_inf_digest != zero_digest, "positive infinity does not collide with zero in digest")
+  test::is_true(negative_inf_digest != zero_digest, "negative infinity does not collide with zero in digest")
+  test::is_true(nan_digest != positive_inf_digest, "NaN and positive infinity hash differently")
+  test::is_true(positive_inf_digest != negative_inf_digest, "positive and negative infinity hash differently")
+
 main = -> void
   test_length_mismatch_keeps_first_earlier_mismatch()
   test_snapshot_covers_full_draw_contract()
+  test_snapshot_distinguishes_non_finite_doubles()
   test_scripted_input_and_fixed_steps()
   test_asset_event_script()
   test_recording_and_run_comparison()

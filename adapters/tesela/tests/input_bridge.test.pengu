@@ -2,6 +2,7 @@
 -- navigation, text, focus loss, double-click and gamepad navigation.
 
 invoke "std/test"
+invoke "std/math"
 invoke "orquium/src/lib" as orquium
 invoke "tesela/src/types" as types
 invoke "../src/lib" as ui_bridge
@@ -104,9 +105,23 @@ test_touch_pointer_edges = -> void
   test::is_false(released_input.pointer_down, "touch release removes held pointer")
   test::is_true(released_input.pointer_just_released, "touch release produces release edge")
 
+test_non_finite_frame_delta_preserves_double_click = -> void
+  mut bridge = ui_bridge::TeselaInputBridge()
+  mut first = orquium::InputSnapshot()
+  first.set_pointer_position(orquium::Vector2(10.0, 10.0))
+  first.set_pointer_button(orquium::pointer_button_left, true)
+  first_input: types::FrameInput = ui_bridge::translate_input( mut bridge, first, math::infinite())
+  test::is_false(first_input.double_clicked, "infinite delta does not break first click")
+  mut second = orquium::InputSnapshot()
+  second.set_pointer_position(orquium::Vector2(11.0, 11.0))
+  second.set_pointer_button(orquium::pointer_button_left, true)
+  second_input: types::FrameInput = ui_bridge::translate_input( mut bridge, second, math::not_a_number())
+  test::is_true(second_input.double_clicked, "NaN delta preserves double-click timing")
+
 main = -> void
   test_touch_pointer_edges()
   test_pointer_wheel_and_text()
   test_keyboard_events_and_modifiers()
   test_focus_loss_and_double_click()
   test_gamepad_navigation()
+  test_non_finite_frame_delta_preserves_double_click()

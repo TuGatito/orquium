@@ -11,6 +11,8 @@
 
 realm orquium
 
+invoke "std/math"
+
 -- Opaque keyboard key code. Values are supplied by the host through bindings
 -- and constants; any integer is representable.
 rune Key
@@ -820,6 +822,9 @@ rune InputGate
   private latched_wheel: Vector2
   private latched_pointer_movement: Vector2
   private suppressed_pointer_buttons: vector<int>
+  private suppressed_key_codes: vector<int>
+  private suppressed_gamepad_buttons: vector<int>
+  private suppressed_gamepad_axes: vector<int>
 
   constructor()
     @current_raw = InputSnapshot()
@@ -836,6 +841,9 @@ rune InputGate
     @latched_wheel = Vector2()
     @latched_pointer_movement = Vector2()
     @suppressed_pointer_buttons = []
+    @suppressed_key_codes = []
+    @suppressed_gamepad_buttons = []
+    @suppressed_gamepad_axes = []
 
 enchanting InputGate
   -- Begins a frame with the raw snapshot, previous UI claims and optional
@@ -854,7 +862,7 @@ enchanting InputGate
     gated.set_focus(raw_snapshot.is_focused())
     gated.set_pointer_position(raw_snapshot.pointer_position())
     blocked = modal_override or claims.is_modal()
-    blocked_keyboard = claims.keyboard_claimed()
+    blocked_keyboard = blocked or claims.keyboard_claimed()
     pointer_claimed = not blocked and claims.pointer_claimed(raw_snapshot.pointer_position())
     mut raw_down_index: size_t = 0
     while raw_down_index < raw_snapshot.pointer_button_down_count()
@@ -898,6 +906,48 @@ enchanting InputGate
         kept_suppressed.push(suppressed_code)
       suppressed_index = suppressed_index + size_t::from(1)
     @suppressed_pointer_buttons = kept_suppressed
+    mut raw_key_index: size_t = 0
+    while raw_key_index < raw_snapshot.key_down_count()
+      key_option = raw_snapshot.key_down_at(raw_key_index)
+      if key_option.is_some()
+        key: Key = key_option.value()
+        if blocked_keyboard
+          if not @suppressed_key_codes.contains(key.code())
+            @suppressed_key_codes.push(key.code())
+        else if not @suppressed_key_codes.contains(key.code())
+          gated.set_key_down(key, true)
+      raw_key_index = raw_key_index + size_t::from(1)
+    mut key_index: size_t = 0
+    while key_index < raw_snapshot.key_pressed_count()
+      key_option = raw_snapshot.key_pressed_at(key_index)
+      if key_option.is_some()
+        key: Key = key_option.value()
+        if not blocked_keyboard and not @suppressed_key_codes.contains(key.code())
+          gated.add_key_pressed_edge(key)
+      key_index = key_index + size_t::from(1)
+    key_index = size_t::from(0)
+    while key_index < raw_snapshot.key_released_count()
+      key_option = raw_snapshot.key_released_at(key_index)
+      if key_option.is_some()
+        key: Key = key_option.value()
+        if @suppressed_key_codes.contains(key.code())
+          mut remove_key_index: size_t = 0
+          while remove_key_index < #@suppressed_key_codes
+            if @suppressed_key_codes[remove_key_index] == key.code()
+              @suppressed_key_codes.remove_at(remove_key_index)
+              break
+            remove_key_index = remove_key_index + size_t::from(1)
+        else if not blocked_keyboard
+          gated.add_key_released_edge(key)
+      key_index = key_index + size_t::from(1)
+    mut kept_keys: vector<int> = []
+    mut suppressed_key_index: size_t = 0
+    while suppressed_key_index < #@suppressed_key_codes
+      suppressed_code = @suppressed_key_codes[suppressed_key_index]
+      if raw_snapshot.is_key_down(Key(suppressed_code))
+        kept_keys.push(suppressed_code)
+      suppressed_key_index = suppressed_key_index + size_t::from(1)
+    @suppressed_key_codes = kept_keys
     if not blocked
       if not pointer_claimed
         gated.set_pointer_delta(raw_snapshot.pointer_delta())
@@ -909,37 +959,94 @@ enchanting InputGate
             contact: TouchContact = contact_option.value()
             gated.add_touch(contact)
           touch_index = touch_index + size_t::from(1)
-      if not blocked_keyboard
-        mut key_index: size_t = 0
-        while key_index < raw_snapshot.key_down_count()
-          key_option = raw_snapshot.key_down_at(key_index)
-          if key_option.is_some()
-            key: Key = key_option.value()
-            gated.set_key_down(key, true)
-          key_index = key_index + size_t::from(1)
-        key_index = size_t::from(0)
-        while key_index < raw_snapshot.key_pressed_count()
-          key_option = raw_snapshot.key_pressed_at(key_index)
-          if key_option.is_some()
-            key: Key = key_option.value()
-            gated.add_key_pressed_edge(key)
-          key_index = key_index + size_t::from(1)
-        key_index = size_t::from(0)
-        while key_index < raw_snapshot.key_released_count()
-          key_option = raw_snapshot.key_released_at(key_index)
-          if key_option.is_some()
-            key: Key = key_option.value()
-            gated.add_key_released_edge(key)
-          key_index = key_index + size_t::from(1)
       if not claims.text_claimed()
         gated.set_text_input(raw_snapshot.text_input())
-      mut gamepad_index: int = 0
-      while gamepad_index < 4
-        gamepad_option = raw_snapshot.gamepad_at(gamepad_index)
-        if gamepad_option.is_some()
-          gamepad: GamepadState = gamepad_option.value()
-          gated.set_gamepad(gamepad_index, gamepad)
-        gamepad_index = gamepad_index + 1
+    mut gamepad_index: int = 0
+    while gamepad_index < 4
+      gamepad_option = raw_snapshot.gamepad_at(gamepad_index)
+      if gamepad_option.is_some()
+        raw_gamepad: GamepadState = gamepad_option.value()
+        mut filtered = GamepadState()
+        filtered.set_connected(raw_gamepad.is_connected())
+        mut gamepad_button_index: size_t = 0
+        while gamepad_button_index < raw_gamepad.button_down_count()
+          button_option = raw_gamepad.button_down_at(gamepad_button_index)
+          if button_option.is_some()
+            button: GamepadButton = button_option.value()
+            encoded = gamepad_index * 1000 + button.code()
+            if blocked
+              if not @suppressed_gamepad_buttons.contains(encoded)
+                @suppressed_gamepad_buttons.push(encoded)
+            else if not @suppressed_gamepad_buttons.contains(encoded)
+              filtered.set_button(button, true)
+          gamepad_button_index = gamepad_button_index + size_t::from(1)
+        filtered.clear_frame_edges()
+        gamepad_button_index = size_t::from(0)
+        while gamepad_button_index < raw_gamepad.button_pressed_count()
+          button_option = raw_gamepad.button_pressed_at(gamepad_button_index)
+          if button_option.is_some()
+            button: GamepadButton = button_option.value()
+            encoded = gamepad_index * 1000 + button.code()
+            if not blocked and not @suppressed_gamepad_buttons.contains(encoded)
+              filtered.add_button_pressed_edge(button)
+          gamepad_button_index = gamepad_button_index + size_t::from(1)
+        gamepad_button_index = size_t::from(0)
+        while gamepad_button_index < raw_gamepad.button_released_count()
+          button_option = raw_gamepad.button_released_at(gamepad_button_index)
+          if button_option.is_some()
+            button: GamepadButton = button_option.value()
+            encoded = gamepad_index * 1000 + button.code()
+            if @suppressed_gamepad_buttons.contains(encoded)
+              mut remove_button_index: size_t = 0
+              while remove_button_index < #@suppressed_gamepad_buttons
+                if @suppressed_gamepad_buttons[remove_button_index] == encoded
+                  @suppressed_gamepad_buttons.remove_at(remove_button_index)
+                  break
+                remove_button_index = remove_button_index + size_t::from(1)
+            else if not blocked
+              filtered.add_button_released_edge(button)
+          gamepad_button_index = gamepad_button_index + size_t::from(1)
+        mut kept_buttons: vector<int> = []
+        mut suppressed_button_index: size_t = 0
+        while suppressed_button_index < #@suppressed_gamepad_buttons
+          encoded = @suppressed_gamepad_buttons[suppressed_button_index]
+          if encoded / 1000 != gamepad_index
+            kept_buttons.push(encoded)
+          else
+            button_code = encoded % 1000
+            if raw_gamepad.is_button_down(GamepadButton(button_code))
+              kept_buttons.push(encoded)
+          suppressed_button_index = suppressed_button_index + size_t::from(1)
+        @suppressed_gamepad_buttons = kept_buttons
+        mut axis_index: int = 0
+        while axis_index < 8
+          axis = GamepadAxis(axis_index)
+          mut raw_value = raw_gamepad.axis_value(axis)
+          if not math::is_finite(raw_value)
+            raw_value = 0.0
+          encoded_axis = gamepad_index * 100 + axis_index
+          nonzero = raw_value > 0.000001 or raw_value < -0.000001
+          if not nonzero
+            if @suppressed_gamepad_axes.contains(encoded_axis)
+              mut remove_axis_index: size_t = 0
+              while remove_axis_index < #@suppressed_gamepad_axes
+                if @suppressed_gamepad_axes[remove_axis_index] == encoded_axis
+                  @suppressed_gamepad_axes.remove_at(remove_axis_index)
+                  break
+                remove_axis_index = remove_axis_index + size_t::from(1)
+            if not blocked
+              filtered.set_axis(axis, 0.0)
+          else if blocked or @suppressed_gamepad_axes.contains(encoded_axis)
+            if not @suppressed_gamepad_axes.contains(encoded_axis)
+              @suppressed_gamepad_axes.push(encoded_axis)
+            if not blocked
+              filtered.set_axis(axis, 0.0)
+          else
+            filtered.set_axis(axis, raw_value)
+          axis_index = axis_index + 1
+        if not blocked
+          gated.set_gamepad(gamepad_index, filtered)
+      gamepad_index = gamepad_index + 1
     @current_gameplay = gated
     if raw_snapshot.is_focused()
       @latch_from(gated)
@@ -1025,6 +1132,9 @@ enchanting InputGate
     @latched_wheel = Vector2()
     @latched_pointer_movement = Vector2()
     @suppressed_pointer_buttons.clear()
+    @suppressed_key_codes.clear()
+    @suppressed_gamepad_buttons.clear()
+    @suppressed_gamepad_axes.clear()
 
   private mut latch_from = (snapshot: InputSnapshot) -> void
     mut index: size_t = 0

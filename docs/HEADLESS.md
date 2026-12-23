@@ -75,8 +75,9 @@ release acknowledgment and stale event counters.
 - an overall frame digest.
 
 Digests use a small prime modulus and fixed-point scaling, so C++ and
-JavaScript builds compare consistently. They are test aids, not cryptographic
-hashes.
+JavaScript builds compare consistently. NaN, +Inf and -Inf are hashed as
+distinct categories rather than collapsing to zero. They are test aids, not
+cryptographic hashes.
 
 `compare_hosts(first, second)` and `compare_recorders(first, second)` return a
 `FrameComparison` with `matches`, `first_mismatch_index` (or -1), mismatch flag,

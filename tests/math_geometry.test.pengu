@@ -118,10 +118,18 @@ test_cameras = -> void
   test::is_true(nearly_equal(product.element(3, 2), projection.element(3, 2)), "view projection keeps perspective w")
 
 test_camera_validation = -> void
+  nan_value = math::not_a_number()
+  inf_value = math::infinite()
   zero_zoom = orquium::Camera2D(orquium::Vector2(5.0, 6.0), orquium::Vector2(100.0, 100.0), 0.0, 0.0)
   guarded = zero_zoom.screen_to_world(orquium::Vector2(50.0, 60.0))
   test::equal(guarded.x, 5.0, "zero zoom screen_to_world returns target x")
   test::equal(guarded.y, 6.0, "zero zoom screen_to_world returns target y")
+  nan_zoom = orquium::Camera2D(orquium::Vector2(5.0, 6.0), orquium::Vector2(100.0, 110.0), 0.0, nan_value)
+  test::equal(nan_zoom.world_to_screen(orquium::Vector2(50.0, 60.0)).x, 100.0, "NaN zoom world_to_screen returns camera offset x")
+  inf_zoom = orquium::Camera2D(orquium::Vector2(5.0, 6.0), orquium::Vector2(100.0, 110.0), 0.0, inf_value)
+  test::equal(inf_zoom.world_to_screen(orquium::Vector2(50.0, 60.0)).y, 110.0, "infinite zoom world_to_screen returns camera offset y")
+  test::equal(orquium::matrix4_look_at(orquium::Vector3(nan_value, 0.0, 0.0), orquium::Vector3(), orquium::Vector3(0.0, 1.0, 0.0)).element(0, 0), 1.0, "NaN look_at falls back to identity")
+  test::equal(orquium::matrix4_orthographic(nan_value, 1.0, -1.0, 1.0, 0.1, 10.0).element(0, 0), 1.0, "NaN orthographic falls back to identity")
 
   invalid_near = orquium::Camera3D(orquium::Vector3(0.0, 0.0, 5.0), orquium::Vector3(), orquium::Vector3(0.0, 1.0, 0.0), 1.0, 0.0, 10.0)
   test::equal(invalid_near.projection_matrix(1.0).element(0, 0), 1.0, "invalid near falls back to identity")

@@ -302,6 +302,9 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
             new_voice.active = true
             new_voice.paused = false
             new_voice.stopping = false
+            if music_command.fade_in_seconds > 0.0
+              new_voice.base_volume = 0.0
+              add_audio_fade( mut adapter_host, 2, music_code, 0, 0.0, clamp_audio_volume(music_command.volume), music_command.fade_in_seconds)
             if existing_voice_index >= 0
               existing_index = size_t::from(existing_voice_index)
               adapter_host.audio_voices[existing_index] = new_voice
@@ -310,9 +313,6 @@ execute_audio_frame = ( mut adapter_host: RaylibHost, device: penguray::AudioDev
               adapter_host.audio_voices[reuse_index] = new_voice
             else
               adapter_host.audio_voices.push(new_voice)
-            if music_command.fade_in_seconds > 0.0
-              new_voice.base_volume = 0.0
-              add_audio_fade( mut adapter_host, 2, music_code, 0, 0.0, clamp_audio_volume(music_command.volume), music_command.fade_in_seconds)
             refresh_voice_controls(ref(adapter_host), new_voice)
             unsafe
               raylib_raw::PlayMusicStream(music)

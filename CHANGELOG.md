@@ -15,6 +15,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `orquium-kit` tween updates use modular phase arithmetic (no unbounded loop on huge deltas; non-finite deltas are ignored) and interpolation capture uses the actual current transform.
 - `orquium-tesela` synthesizes touch pointer press/release edges and ignores clipped/invisible modal overlays when extracting claims.
 - `orquium-raylib` deactivates finished one-shot sound voices, replaces stale fades for reused targets, starts master-bus fades from the current volume, clears voices/fades when releasing audio assets, validates compiled 3D shaders, restores render-target viewports after 3D views, aligns preflight 3D capability checks with the renderer, and ignores stale release events when freeing backend resources.
+- Key, gamepad-button and gamepad-axis suppression now also spans modal and keyboard-capture boundaries; huge finite time scales discard excess instead of retaining it, 2D/3D math and spatial pan reject non-finite inputs, and kit extreme yoyo tweens remain finite and complete when their cycle overflows.
+- `orquium-headless` hashes non-finite doubles into distinct categories, `orquium-tesela` sanitizes non-finite frame deltas for click timing, and raylib music fade-in starts from a stored zero-volume voice, uses render-target dimensions for implicit 3D aspect, and preflight rejects structurally misplaced 2D/3D commands and depth-clear markers.
 
 ### Changed
 

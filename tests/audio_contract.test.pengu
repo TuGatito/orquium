@@ -82,6 +82,10 @@ test_spatial_contract = -> void
   test::equal(orquium::spatial_pan(orquium::Vector3(10.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0)), 1.0, "source on right pans right")
   test::equal(orquium::spatial_pan(orquium::Vector3(-10.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0)), -1.0, "source on left pans left")
   test::equal(orquium::spatial_pan(orquium::Vector3(0.0, 0.0, -10.0), orquium::Vector3(0.0, 0.0, 0.0), orquium::Vector3(0.0, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0)), 0.0, "source centered ahead has zero pan")
+  nan_value = math::not_a_number()
+  inf_value = math::infinite()
+  test::equal(orquium::spatial_pan(orquium::Vector3(nan_value, 0.0, 0.0), orquium::Vector3(), orquium::Vector3(0.0, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0)), 0.0, "NaN source pan falls back to zero")
+  test::equal(orquium::spatial_pan(orquium::Vector3(10.0, 0.0, 0.0), orquium::Vector3(), orquium::Vector3(inf_value, 0.0, -1.0), orquium::Vector3(0.0, 1.0, 0.0)), 0.0, "infinite listener pan falls back to zero")
 
 test_host_requests_and_frame_output = -> void
   mut output = orquium::FrameOutput()
