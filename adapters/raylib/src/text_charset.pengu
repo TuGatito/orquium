@@ -1,0 +1,34 @@
+-- Juego de caracteres que el adaptador raylib pide al cargar una fuente.
+--
+-- raylib, cuando se le pasan cero puntos de código, carga solo los 95 glifos
+-- ASCII imprimibles. Eso deja fuera las letras del español (ñ, á, é, í, ó,
+-- ú, ü), los signos de apertura (¿, ¡), los símbolos tipográficos habituales
+-- y los signos de moneda. Este módulo devuelve de forma pura y ordenada los
+-- puntos de código Latin-1 (U+0020..U+007E y U+00A0..U+00FF) más algunos
+-- signos de puntuación y moneda que los textos en español usan con frecuencia.
+
+realm orquium_raylib
+
+-- Añade de forma inclusiva todos los puntos de código de `desde` a `hasta`.
+anadir_rango = ( mut puntos: vector<int>, desde: int, hasta: int) -> void
+  mut codigo: int = desde
+  while codigo <= hasta
+    puntos.push(codigo)
+    codigo += 1
+
+-- Puntos de código que se piden al cargar una fuente de interfaz o de texto.
+-- El orden es ascendente y sin duplicados para que el atlas de glifos de
+-- raylib se construya de manera determinista.
+font_asset_codepoints = -> vector<int>
+  mut puntos = vector<int>()
+  anadir_rango( mut puntos, 32, 126)
+  anadir_rango( mut puntos, 160, 255)
+  puntos.push(0x2013)
+  puntos.push(0x2014)
+  puntos.push(0x2018)
+  puntos.push(0x2019)
+  puntos.push(0x201C)
+  puntos.push(0x201D)
+  puntos.push(0x2026)
+  puntos.push(0x20AC)
+  puntos

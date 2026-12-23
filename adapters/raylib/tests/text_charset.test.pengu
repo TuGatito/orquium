@@ -1,0 +1,39 @@
+-- Pruebas del juego de caracteres que se pide al cargar fuentes.
+
+invoke "std/test"
+invoke "../src/lib" as adapter
+
+test_incluye_ascii_imprimible = -> void
+  puntos = adapter::font_asset_codepoints()
+  test::is_true(puntos.contains(32), "espacio")
+  test::is_true(puntos.contains(65), "letra A")
+  test::is_true(puntos.contains(126), "tilde ASCII")
+  test::is_true( not puntos.contains(31), "sin controles")
+  test::is_true( not puntos.contains(127), "sin DEL")
+
+test_incluye_espanol_y_simbolos = -> void
+  puntos = adapter::font_asset_codepoints()
+  test::is_true(puntos.contains(241), "ene minuscula")
+  test::is_true(puntos.contains(209), "ene mayuscula")
+  test::is_true(puntos.contains(225), "a con tilde")
+  test::is_true(puntos.contains(252), "u con dieresis")
+  test::is_true(puntos.contains(191), "signo de apertura de interrogacion")
+  test::is_true(puntos.contains(161), "signo de apertura de exclamacion")
+  test::is_true(puntos.contains(171), "comillas latinas de apertura")
+  test::is_true(puntos.contains(0x20AC), "euro")
+
+test_sin_duplicados_y_ordenado = -> void
+  puntos = adapter::font_asset_codepoints()
+  mut ordenado = true
+  mut i: size_t = 1
+  while i < #puntos
+    if puntos[i] <= puntos[i - 1]
+      ordenado = false
+    i += 1
+  test::is_true(ordenado, "puntos ascendentes y sin duplicados")
+  test::is_true(#puntos > 190, "mas que ASCII")
+
+main = -> void
+  test_incluye_ascii_imprimible()
+  test_incluye_espanol_y_simbolos()
+  test_sin_duplicados_y_ordenado()

@@ -9,6 +9,7 @@ invoke "../native/input_capture" as input_capture
 invoke "../native/host_state" as host_state
 invoke "../native/assets_host" as assets_host
 invoke "./render_support" as render_support
+invoke "./text_charset" as text_charset
 invoke "../native/render_host" as render_host
 invoke "../native/audio_host" as audio_host
 invoke "../native/window_host" as window_host

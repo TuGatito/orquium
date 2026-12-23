@@ -12,6 +12,7 @@ invoke "orquium/src/lib" as orquium
 invoke "raylib/src/penguray"
 invoke "raylib/native/raylib.d" as raylib_raw
 invoke "std/result"
+invoke "../src/text_charset" as text_charset
 
 -- Neutral font metric data extracted from a loaded raylib font. Advances are
 -- expressed in font design units matching units_per_em (the font base size).
@@ -131,8 +132,12 @@ process_visual_asset_request = ( mut adapter_host: RaylibHost, window: penguray:
       return AssetLoadCompletion(request.kind, request.handle_code, true, "")
     return AssetLoadCompletion(request.kind, request.handle_code, false, "could not load the texture: #{request.key}")
   if request.kind.is_font()
+    -- Se piden los puntos de código Latin-1 y signos tipográficos para que la
+    -- fuente incluya ñ, tildes, ¿, ¡ y comillas; con nullptr raylib solo carga
+    -- los 95 glifos ASCII imprimibles.
+    mut codepoints = font_asset_codepoints()
     font: raylib_raw::Font = unsafe
-      raylib_raw::LoadFontEx(request.key, adapter_host.configured_font_size, nullptr, 0)
+      raylib_raw::LoadFontEx(request.key, adapter_host.configured_font_size, raw<int>(ref(codepoints[0])), int::from(#codepoints))
     mut font_is_valid: bool = false
     unsafe
       font_is_valid = raylib_raw::IsFontValid(font)
