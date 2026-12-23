@@ -9,9 +9,18 @@ realm orquium_raylib
 invoke "orquium/src/lib" as orquium
 invoke "raylib/src/penguray"
 invoke "raylib/native/raylib.d" as raylib_raw
+invoke "std/os"
 
 -- Opens a resizable raylib window and returns its RAII wrapper.
 open_raylib_window = (width: int, height: int, title: string) -> penguray::Window
+  penguray::Window(width, height, title, uint32_t::from(4), 256)
+
+-- Opens a resizable raylib window using the native display size on Android
+-- (avoids raylib's Android upscaling path, whose scissor rects are not scaled)
+-- and width x height logical pixels on desktop.
+open_raylib_window_auto = (width: int, height: int, title: string) -> penguray::Window
+  if os::platform() == "android"
+    return penguray::Window(width, height, title, uint32_t::from(4), 256, true)
   penguray::Window(width, height, title, uint32_t::from(4), 256)
 
 -- Opens the raylib audio device and returns its RAII wrapper.

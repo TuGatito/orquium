@@ -9,6 +9,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `orquium-raylib` adds `open_raylib_window_auto(width, height, title)`, which opens the window at the Android native display size (via `Window(..., native_size = true)`) and at the requested size on desktop. This avoids the Android upscaling path where raylib does not transform scissor rectangles, so clipped UI text inside buttons is no longer cut off.
 - `orquium-raylib` now loads fonts with the Latin-1 charset plus common typographic signs (ñ, accents, ¿, ¡, quotes, dash, ellipsis, euro) instead of raylib's ASCII-only default, so Spanish UI text renders correctly.
 - Core input gating now keeps pointer buttons held during modal blocking suppressed until release, preventing a modal click from becoming gameplay held state or an orphaned release.
 - Core timing and math reject non-finite configuration/deltas/scales and guard degenerate cameras, projections and look-at matrices. NaN depths have a total deterministic sort order, spatial attenuation handles invalid ranges, and integer RNG ranges use rejection sampling without losing wide spans.

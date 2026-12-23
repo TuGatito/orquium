@@ -14,7 +14,7 @@ subpath = "."
 
 [dependencies.raylib]
 git = "https://github.com/TuGatito/raylib-penguscript"
-ref = "77547f8cb97845422b6913650b0f1ae64d692d95"
+ref = "554e2541d5d9ddf6ce3d82559a683a5190cf2cab"
 subpath = "."
 
 [dependencies.tesela]

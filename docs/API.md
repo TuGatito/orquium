@@ -158,6 +158,7 @@ Realm: `orquium_raylib`.
 ### Funciones
 
 - open_raylib_window(width: int, height: int, title: string) -> penguray::Window
+- open_raylib_window_auto(width: int, height: int, title: string) -> penguray::Window (native display size on Android, width x height on desktop)
 - open_raylib_audio_device() -> penguray::AudioDevice
 - window_should_close(window: penguray::Window) -> bool
 - set_window_target_fps(window: penguray::Window, frames_per_second: int) -> void
