@@ -6,6 +6,7 @@
 realm orquium_raylib
 
 invoke "orquium/src/lib" as orquium
+invoke "std/os"
 invoke "raylib/src/penguray"
 invoke "raylib/native/raylib.d" as raylib_raw
 invoke "../src/input_mapping" as mapping
@@ -85,21 +86,28 @@ capture_raylib_input = (window: penguray::Window) -> orquium::InputSnapshot
       snapshot.add_pointer_button_released_edge(neutral_button)
     pointer_code = pointer_code + 1
 
-  mut touch_count: int = 0
-  unsafe
-    touch_count = raylib_raw::GetTouchPointCount()
-  mut touch_index: int = 0
-  while touch_index < touch_count
-    mut touch_identifier: int = 0
-    mut touch_x: double = 0.0
-    mut touch_y: double = 0.0
+  -- En escritorio raylib emula toques con los botones del ratón y deja
+  -- GetTouchPointCount() en 1 tras soltar el botón; esos toques sintéticos
+  -- congelarían el puntero. El ratón ya se captura arriba, así que solo se
+  -- leen toques reales en plataformas táctiles (Android, web).
+  plataforma = os::platform()
+  es_escritorio = plataforma == "linux" or plataforma == "windows" or plataforma == "macos"
+  if not es_escritorio
+    mut touch_count: int = 0
     unsafe
-      touch_identifier = raylib_raw::GetTouchPointId(touch_index)
-      touch_position = raylib_raw::GetTouchPosition(touch_index)
-      touch_x = touch_position.x
-      touch_y = touch_position.y
-    snapshot.add_touch(orquium::TouchContact(touch_identifier, orquium::Vector2(touch_x as double, touch_y as double), orquium::Vector2(), 1.0))
-    touch_index = touch_index + 1
+      touch_count = raylib_raw::GetTouchPointCount()
+    mut touch_index: int = 0
+    while touch_index < touch_count
+      mut touch_identifier: int = 0
+      mut touch_x: double = 0.0
+      mut touch_y: double = 0.0
+      unsafe
+        touch_identifier = raylib_raw::GetTouchPointId(touch_index)
+        touch_position = raylib_raw::GetTouchPosition(touch_index)
+        touch_x = touch_position.x
+        touch_y = touch_position.y
+      snapshot.add_touch(orquium::TouchContact(touch_identifier, orquium::Vector2(touch_x as double, touch_y as double), orquium::Vector2(), 1.0))
+      touch_index = touch_index + 1
 
   mut text_input = ""
   mut codepoint: int = 0
